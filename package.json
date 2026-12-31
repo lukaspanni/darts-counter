@@ -2,6 +2,7 @@
   "name": "darts-counter",
   "version": "0.0.1",
   "private": true,
+  "packageManager": "pnpm@9.10.0",
   "pnpm": {
     "overrides": {
       "ws": "8.23.4"
