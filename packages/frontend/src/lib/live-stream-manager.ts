@@ -66,7 +66,6 @@ export class LiveStreamManager {
         gameId: result.data.gameId,
         hostSecret: result.data.hostSecret,
       };
-      this.connection = connection;
       return connection;
     } catch (error) {
       console.error("Error creating game:", error);
@@ -79,18 +78,20 @@ export class LiveStreamManager {
     connection: LiveStreamConnection,
     isHost: boolean,
   ): void {
-    // Increment connection ID to invalidate any pending operations from previous attempts
-    this.connectionId++;
-    const currentConnectionId = this.connectionId;
-
-    // If already connected to the same game, don't reconnect
+    // Keep the existing callbacks valid when this is a no-op.
     if (
       this.connectionState === "connected" &&
-      this.connection?.gameId === connection.gameId
+      this.connection?.gameId === connection.gameId &&
+      this.connection.hostSecret === connection.hostSecret &&
+      this.workerUrl === workerUrl &&
+      this.isHost === isHost
     ) {
       console.log("[LiveStream] Already connected to this game");
       return;
     }
+
+    this.connectionId++;
+    const currentConnectionId = this.connectionId;
 
     // Cancel any pending reconnection
     if (this.reconnectTimeout) {
@@ -130,8 +131,7 @@ export class LiveStreamManager {
     url.searchParams.set("sessionId", this.sessionId);
 
     // For hosts, include the host secret in query params
-    // This is secure because: 1) ws:// URLs aren't logged in browser history
-    // 2) The worker immediately extracts and uses it server-side
+    // Query parameters can appear in infrastructure logs; use TLS in production.
     if (isHost) {
       url.searchParams.set("hostSecret", connection.hostSecret);
     }
@@ -481,10 +481,8 @@ export class LiveStreamManager {
   }
 }
 
-// Singleton instances for host and viewer connections
-// This ensures React StrictMode remounts don't create duplicate connections
+// The host manager survives transitions between game screens.
 let hostManager: LiveStreamManager | null = null;
-const viewerManagers = new Map<string, LiveStreamManager>();
 
 /**
  * Gets or creates a singleton manager for hosting a live stream.
@@ -501,29 +499,5 @@ export function resetHostManager(): void {
   if (hostManager) {
     hostManager.disconnect();
     hostManager = null;
-  }
-}
-
-/**
- * Gets or creates a singleton manager for viewing a specific game.
- * Each gameId gets its own manager instance.
- */
-export function getViewerManager(gameId: string): LiveStreamManager {
-  let manager = viewerManagers.get(gameId);
-  if (!manager) {
-    manager = new LiveStreamManager();
-    viewerManagers.set(gameId, manager);
-  }
-  return manager;
-}
-
-/**
- * Removes a viewer manager for a specific game.
- */
-export function removeViewerManager(gameId: string): void {
-  const manager = viewerManagers.get(gameId);
-  if (manager) {
-    manager.disconnect();
-    viewerManagers.delete(gameId);
   }
 }

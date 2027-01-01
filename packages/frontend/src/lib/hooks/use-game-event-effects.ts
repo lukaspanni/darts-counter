@@ -6,6 +6,7 @@ import { subscribeToGameEvents } from "@/lib/game-events";
 import { useLiveStream } from "@/lib/hooks/use-live-stream";
 import { useGameStore } from "@/lib/store-provider";
 import type { ScoreModifier } from "@/lib/schemas";
+import { visitHits } from "@/lib/live-stream-snapshot";
 
 const MODIFIER_MULTIPLIER: Record<ScoreModifier, number> = {
   single: 1,
@@ -18,6 +19,7 @@ export function useGameEventEffects() {
   const players = useGameStore((state) => state.players);
   const gameSettings = useGameStore((state) => state.gameSettings);
   const currentLeg = useGameStore((state) => state.currentLeg);
+  const currentVisitDarts = useGameStore((state) => state.currentVisitDarts);
   const activePlayerId = useGameStore((state) => state.activePlayerId);
   const gamePhase = useGameStore((state) => state.gamePhase);
   const legWinner = useGameStore((state) => state.legWinner);
@@ -26,8 +28,7 @@ export function useGameEventEffects() {
   useEffect(() => {
     if (
       liveStreamState.isActive &&
-      liveStreamState.status === "connected" &&
-      players.length > 0
+      liveStreamState.status === "connected"
     ) {
       sendEvent({
         type: "gameUpdate",
@@ -43,6 +44,7 @@ export function useGameEventEffects() {
             totalScore: player.totalScore,
           })),
           currentLeg,
+          currentVisitHits: visitHits(currentVisitDarts),
           activePlayerId,
           gamePhase,
           legWinner,
@@ -57,6 +59,7 @@ export function useGameEventEffects() {
     players,
     gameSettings,
     currentLeg,
+    currentVisitDarts,
     activePlayerId,
     gamePhase,
     legWinner,

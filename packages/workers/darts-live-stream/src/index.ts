@@ -139,7 +139,8 @@ const handleSubscribeGame = async (request: Request, env: Env, ctx: ExecutionCon
 		const role = hostSecret ? 'host' : 'viewer';
 
 		// Create a new request with the extracted values as headers for the DO
-		const doRequest = new Request(request.url, request);
+		url.searchParams.delete('hostSecret');
+		const doRequest = new Request(url.toString(), request);
 		doRequest.headers.set('X-DO-Session-Id', sessionId);
 		if (hostSecret) {
 			doRequest.headers.set('X-DO-Host-Secret', hostSecret);
@@ -187,7 +188,7 @@ export default {
 		if (!pathMatch) return withCors(new Response('Not Found', { status: 404 }), request);
 		const pathId = pathMatch[2];
 
-		if (request.method === 'POST') return withCors(await handleCreateGame(request, env, ctx), request);
+		if (request.method === 'POST' && !pathId) return withCors(await handleCreateGame(request, env, ctx), request);
 		if (request.method === 'GET' && pathId) return withCors(await handleSubscribeGame(request, env, ctx, pathId), request);
 		return withCors(new Response('Bad Request', { status: 400 }), request);
 	},
