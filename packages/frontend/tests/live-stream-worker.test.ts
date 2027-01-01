@@ -61,6 +61,67 @@ const metadata = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([
+  ["http://localhost:3000", true],
+  ["https://darts.lukaspanni.de", true],
+  [
+    "https://darts-counter-git-fix-live-streaming-lukaspannis-projects.vercel.app",
+    true,
+  ],
+  ["https://darts-counter-git-other-lukaspannis-projects.vercel.app", false],
+  [
+    "https://darts-counter-git-fix-live-streaming-lukaspannis-projects.vercel.app.evil.test",
+    false,
+  ],
+  [
+    "http://darts-counter-git-fix-live-streaming-lukaspannis-projects.vercel.app",
+    false,
+  ],
+  ["https://evil.test", false],
+  ["null", false],
+] as const)(
+  "applies exact CORS policy to preflight and game creation from %s",
+  async (origin, allowed) => {
+    const workerModule = new URL(
+      "../../workers/darts-live-stream/src/index.ts",
+      import.meta.url,
+    ).pathname;
+    const { default: worker } = await import(workerModule);
+    const env = {
+      RATE_LIMITER: {
+        idFromName: () => "ip",
+        get: () => ({ checkLimit: async () => ({ allowed: true }) }),
+      },
+      GAME: {
+        idFromName: (id: string) => id,
+        get: () => ({ init: async () => {} }),
+      },
+      GAME_REGISTRY: {
+        idFromName: () => "registry",
+        get: () => ({ registerGame: async () => {} }),
+      },
+    };
+    for (const method of ["OPTIONS", "POST"]) {
+      const response = await worker.fetch(
+        new Request("https://worker.test/game", {
+          method,
+          headers: { Origin: origin },
+        }),
+        env,
+        {},
+      );
+      expect(response.status).toBe(method === "OPTIONS" ? 204 : 201);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
+        allowed ? origin : null,
+      );
+      expect(response.headers.get("Access-Control-Allow-Methods")).toBe(
+        allowed ? "GET, POST, OPTIONS" : null,
+      );
+      if (allowed) expect(response.headers.get("Vary")).toBe("Origin");
+    }
+  },
+);
+
 it("routes a host and viewers through the worker, broadcasts and syncs the latest snapshot", async () => {
   // Keep the worker's Cloudflare runtime types separate from the DOM tsconfig.
   const workerModule = new URL(

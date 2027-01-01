@@ -12,7 +12,11 @@ export { RateLimiter } from './rate-limiter';
 
 const GAME_REGISTRY_DO_NAME = 'GameRegistry';
 const PATH_REGEX = /^\/game(\/([a-z0-9-]{36}))?\/?$/i;
-const ALLOWED_ORIGINS = new Set(['http://localhost:3000', 'https://darts.lukaspanni.de']);
+const ALLOWED_ORIGINS = new Set([
+	'http://localhost:3000',
+	'https://darts.lukaspanni.de',
+	'https://darts-counter-git-fix-live-streaming-lukaspannis-projects.vercel.app',
+]);
 const CORS_HEADERS = {
 	'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 	'Access-Control-Allow-Headers': 'Content-Type, X-DO-Host-Secret, X-DO-Session-Id',
