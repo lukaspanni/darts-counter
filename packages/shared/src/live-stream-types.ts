@@ -59,6 +59,16 @@ export const liveStreamGameMetadataSchema = z.object({
   gameId: z.string().uuid(),
   settings: liveStreamGameSettingsSchema,
   players: z.array(liveStreamPlayerSchema),
+  // Optional for compatibility with streams created by older clients.
+  currentVisitHits: z
+    .array(
+      z.object({
+        segment: z.number(),
+        modifier: scoreModifierSchema,
+      }),
+    )
+    .max(3)
+    .optional(),
   currentLeg: z.number(),
   activePlayerId: z.number(),
   gamePhase: gamePhaseSchema,

@@ -125,9 +125,8 @@ Due to browser WebSocket API limitations (no custom headers support), host authe
 
 1. **Query Parameter for WebSocket**: The `hostSecret` is sent as a query parameter in the WebSocket URL
 
-   - Example: `ws://worker/game/abc123?hostSecret=xyz789`
-   - This is secure for WebSockets as `ws://` URLs are not logged in browser history
-   - The secret only appears in the WebSocket upgrade request
+   - Example: `wss://worker/game/abc123?hostSecret=xyz789`
+   - Use TLS in production. Query parameters may be recorded by proxies or infrastructure logs; protect or redact those logs.
 
 2. **Header Conversion at Worker**: The worker immediately extracts the secret from the query string and converts it to a header
 
@@ -146,9 +145,8 @@ Due to browser WebSocket API limitations (no custom headers support), host authe
 This approach ensures:
 
 - ✅ Browser compatibility (query params work with WebSocket API)
-- ✅ Security (secret not logged in browser history, immediately converted to header)
-- ✅ Server-side validation (DO never sees query param, only header)
-- ✅ Backward compatibility (HTTP endpoints still use headers only)
+- Server-side validation (the worker removes the secret from the forwarded URL and sends it in a header)
+- Query-string credentials remain exposed to any infrastructure logging the original upgrade URL.
 
 #### Connection State Management
 

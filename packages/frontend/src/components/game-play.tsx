@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dartboard } from "@/components/dartboard";
 import { ScoreDisplay } from "@/components/score-display";
 import { ScoreKeypad } from "@/components/score-keypad";
+import { LiveStreamControl } from "@/components/live-stream-control";
 import { Button } from "@/components/ui/button";
 import { RotateCcw, Check } from "lucide-react";
 import {
@@ -325,6 +326,17 @@ export function GamePlay() {
             Reset Game
           </Button>
         </>
+      )}
+
+      {players.length === 1 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-medium">
+            Live Stream
+          </summary>
+          <div className="mt-2">
+            <LiveStreamControl />
+          </div>
+        </details>
       )}
 
       {/* Leg Won Modal */}

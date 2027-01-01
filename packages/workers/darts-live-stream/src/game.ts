@@ -66,6 +66,7 @@ export class Game extends DurableObject<Env> {
 		// Require non-empty hostSecret to prevent empty-string match edge cases
 		const hostSecret = request.headers.get('X-DO-Host-Secret');
 		const isHost = !!hostSecret && hostSecret === this.state.hostSecret;
+		if (hostSecret && !isHost) return new Response('Invalid host secret', { status: 403 });
 		const role = isHost ? 'host' : 'viewer';
 
 		const { 0: client, 1: server } = new WebSocketPair();
@@ -221,7 +222,7 @@ export class Game extends DurableObject<Env> {
 			this.ctx.getWebSockets().forEach((client) => {
 				const clientSession = this.sessions.get(client);
 				// Don't send back to the sender
-				if (clientSession && clientSession.id !== session.id) {
+				if (clientSession && client !== ws) {
 					try {
 						client.send(broadcastMessage);
 						broadcastSuccessCount++;

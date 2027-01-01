@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import {
-  getViewerManager,
-  removeViewerManager,
-} from "@/lib/live-stream-manager";
+import { createViewerSession } from "@/lib/live-stream-viewer-session";
 import type {
   ServerEvent,
   LiveStreamGameMetadata,
-  ClientEvent,
 } from "@/lib/live-stream-types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +16,8 @@ import {
 } from "@/lib/live-stream-utils";
 import { formatTimeAgo } from "@/lib/debug-utils";
 import { useFeatureFlagEnabled } from "posthog-js/react";
-import { DartboardViewer, type DartHit } from "@/components/dartboard-viewer";
+import { DartboardViewer } from "@/components/dartboard-viewer";
+import { snapshotFromServerEvent } from "@/lib/live-stream-snapshot";
 
 const WORKER_URL =
   process.env.NEXT_PUBLIC_LIVE_STREAM_WORKER_URL || "http://localhost:8787";
@@ -29,83 +26,19 @@ interface LiveStreamViewerProps {
   gameId: string;
 }
 
-// Helper functions for metadata updates
-function updateScoreMetadata(
-  metadata: LiveStreamGameMetadata,
-  event: Extract<ClientEvent, { type: "score" }>,
-): LiveStreamGameMetadata {
-  return {
-    ...metadata,
-    players: metadata.players.map((p) =>
-      p.id === event.playerId
-        ? {
-            ...p,
-            score: event.newScore,
-            totalScore: p.totalScore + event.validatedScore,
-            dartsThrown: p.dartsThrown + 1,
-          }
-        : p,
-    ),
-  };
-}
-
-function undoScoreMetadata(
-  metadata: LiveStreamGameMetadata,
-  event: Extract<ClientEvent, { type: "undo" }>,
-): LiveStreamGameMetadata {
-  return {
-    ...metadata,
-    players: metadata.players.map((p) =>
-      p.id === event.playerId
-        ? {
-            ...p,
-            score: p.score + event.lastScore,
-            totalScore: p.totalScore - event.lastScore,
-            dartsThrown: p.dartsThrown - 1,
-          }
-        : p,
-    ),
-  };
-}
-
-function updateRoundFinishMetadata(
-  metadata: LiveStreamGameMetadata,
-  event: Extract<ClientEvent, { type: "roundFinish" }>,
-): LiveStreamGameMetadata {
-  if (event.winnerId === null) return metadata;
-
-  return {
-    ...metadata,
-    players: metadata.players.map((p) =>
-      p.id === event.winnerId ? { ...p, legsWon: p.legsWon + 1 } : p,
-    ),
-    legWinner: event.winnerId,
-  };
-}
-
-function updateMatchFinishMetadata(
-  metadata: LiveStreamGameMetadata,
-  event: Extract<ClientEvent, { type: "matchFinish" }>,
-): LiveStreamGameMetadata {
-  return {
-    ...metadata,
-    matchWinner: event.winnerId,
-    gamePhase: "gameOver",
-  };
-}
-
 export function LiveStreamViewer({ gameId }: LiveStreamViewerProps) {
-  const managerRef = useRef(getViewerManager(gameId));
+  // Reset the whole view immediately when navigating between streams.
+  return <LiveStreamViewerSession key={gameId} gameId={gameId} />;
+}
+
+function LiveStreamViewerSession({ gameId }: LiveStreamViewerProps) {
+  const sessionRef = useRef<ReturnType<typeof createViewerSession> | null>(null);
   const [metadata, setMetadata] = useState<LiveStreamGameMetadata | null>(null);
   const [status, setStatus] = useState<
     "connecting" | "connected" | "disconnected" | "error"
   >("connecting");
   const [error, setError] = useState<string | null>(null);
-  const [isStale, setIsStale] = useState(false);
   const [lastEventTime, setLastEventTime] = useState<string | null>(null);
-  const lastEventAtRef = useRef<number>(Date.now());
-  const staleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [currentVisitHits, setCurrentVisitHits] = useState<DartHit[]>([]);
 
   const debugEnabled = useFeatureFlagEnabled("enableDebugLogs");
 
@@ -114,7 +47,7 @@ export function LiveStreamViewer({ gameId }: LiveStreamViewerProps) {
     if (!debugEnabled) return;
 
     const updateLastEventTime = () => {
-      const lastReceived = managerRef.current.getLastEventReceivedAt();
+      const lastReceived = sessionRef.current?.manager.getLastEventReceivedAt();
       if (lastReceived) {
         setLastEventTime(formatTimeAgo(lastReceived));
       } else {
@@ -128,133 +61,48 @@ export function LiveStreamViewer({ gameId }: LiveStreamViewerProps) {
     return () => clearInterval(interval);
   }, [debugEnabled]);
 
-  // Update manager ref if gameId changes
-  useEffect(() => {
-    managerRef.current = getViewerManager(gameId);
-  }, [gameId]);
-
   const handleRetry = () => {
+    const session = sessionRef.current;
+    if (!session) return;
+    // Set this first: a synchronous WebSocket failure must win over it.
     setStatus("connecting");
     setError(null);
-    managerRef.current.retryConnection();
+    if (!session.retry()) {
+      setStatus("error");
+      setError("Failed to retry connection");
+    }
   };
 
   useEffect(() => {
-    const manager = managerRef.current;
-
-    const clearStaleTimeout = () => {
-      if (staleTimeoutRef.current) {
-        clearTimeout(staleTimeoutRef.current);
-      }
-    };
-
-    const scheduleStaleCheck = () => {
-      clearStaleTimeout();
-      staleTimeoutRef.current = setTimeout(() => {
-        const elapsed = Date.now() - lastEventAtRef.current;
-        setIsStale(elapsed > 45000);
-      }, 45000);
-    };
-
-    lastEventAtRef.current = Date.now();
-    setIsStale(false);
-    scheduleStaleCheck();
-
-    // Connect as viewer (no host secret)
-    manager.connect(
+    const session = createViewerSession(
       WORKER_URL,
-      { gameId, hostSecret: "" },
-      false, // not host
-    );
-
-    // Subscribe to connection state changes
-    const unsubscribeState = manager.subscribeToConnectionState((connState) => {
-      if (connState === "connected") {
-        setStatus("connected");
-      } else if (connState === "connecting" || connState === "reconnecting") {
-        setStatus("connecting");
-      } else if (connState === "disconnected") {
-        // Only set to disconnected if we weren't already connected
-        // (auto-reconnect will handle it)
-      }
-    });
-
-    // Subscribe to events
-    const unsubscribe = manager.subscribe((event: ServerEvent) => {
-      lastEventAtRef.current = Date.now();
-      setIsStale(false);
-      scheduleStaleCheck();
-      switch (event.type) {
-        case "sync":
-          // Initial state - sets all values absolutely
-          setMetadata(event.metadata);
-          setCurrentVisitHits([]);
+      gameId,
+      (connState) => {
+        if (connState === "connected") {
+          setStatus("connected");
+        } else if (connState === "connecting" || connState === "reconnecting") {
+          // Wait for a fresh snapshot after reconnecting, not the old score.
+          setMetadata(null);
+          setStatus("connecting");
+        }
+      },
+      (event: ServerEvent) => {
+        const snapshot = snapshotFromServerEvent(event);
+        if (snapshot) {
+          setMetadata(snapshot);
           setStatus("connected");
           setError(null);
-          break;
-
-        case "broadcast": {
-          const clientEvent = event.event;
-
-          // Handle each event type with proper typing
-          switch (clientEvent.type) {
-            case "gameUpdate":
-              // Full game state update - reset visit tracking
-              setMetadata(clientEvent.metadata);
-              setCurrentVisitHits([]);
-              setStatus("connected");
-              setError(null);
-              break;
-
-            case "score":
-              setMetadata((prev) =>
-                prev ? updateScoreMetadata(prev, clientEvent) : prev,
-              );
-              setCurrentVisitHits((prev) => [
-                ...prev,
-                {
-                  dartNumber: prev.length + 1,
-                  segment: clientEvent.segment,
-                  modifier: clientEvent.modifier,
-                },
-              ]);
-              break;
-
-            case "undo":
-              setMetadata((prev) =>
-                prev ? undoScoreMetadata(prev, clientEvent) : prev,
-              );
-              setCurrentVisitHits((prev) => prev.slice(0, -1));
-              break;
-
-            case "roundFinish":
-              setMetadata((prev) =>
-                prev ? updateRoundFinishMetadata(prev, clientEvent) : prev,
-              );
-              setCurrentVisitHits([]);
-              break;
-
-            case "matchFinish":
-              setMetadata((prev) =>
-                prev ? updateMatchFinishMetadata(prev, clientEvent) : prev,
-              );
-              break;
-          }
-          break;
-        }
-
-        case "error":
+        } else if (event.type === "error") {
           setStatus("error");
           setError(event.message);
-          break;
-      }
-    });
+        }
+      },
+    );
+    sessionRef.current = session;
 
     return () => {
-      unsubscribe();
-      unsubscribeState();
-      clearStaleTimeout();
-      removeViewerManager(gameId);
+      session.close();
+      if (sessionRef.current === session) sessionRef.current = null;
     };
   }, [gameId]);
 
@@ -316,11 +164,6 @@ export function LiveStreamViewer({ gameId }: LiveStreamViewerProps) {
             · Last event: {lastEventTime}
           </span>
         )}
-        {isStale && (
-          <span className="text-xs font-medium text-amber-600">
-            · Stream stale (no updates)
-          </span>
-        )}
       </div>
 
       {/* Score Display */}
@@ -341,7 +184,12 @@ export function LiveStreamViewer({ gameId }: LiveStreamViewerProps) {
         {/* Dartboard */}
         <Card>
           <CardContent className="flex justify-center pt-6">
-            <DartboardViewer hits={currentVisitHits} />
+            <DartboardViewer
+              hits={(metadata.currentVisitHits ?? []).map((hit, index) => ({
+                ...hit,
+                dartNumber: index + 1,
+              }))}
+            />
           </CardContent>
         </Card>
 
