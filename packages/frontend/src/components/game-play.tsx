@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dartboard } from "@/components/dartboard";
 import { ScoreDisplay } from "@/components/score-display";
 import { ScoreKeypad } from "@/components/score-keypad";
+import { Input } from "@/components/ui/input";
 import { LiveStreamControl } from "@/components/live-stream-control";
 import { Button } from "@/components/ui/button";
 import { RotateCcw, Check } from "lucide-react";
@@ -25,6 +26,7 @@ import { subscribeToGameEvents } from "@/lib/game-events";
 import { useUiSettings } from "@/lib/hooks/use-ui-settings";
 import { usePendingGame } from "@/lib/hooks/use-pending-game";
 import type { ScoreModifier } from "@/lib/schemas";
+import type { VisitTotalResult } from "@/lib/store";
 import { useGameStore } from "@/lib/store-provider";
 import { cn } from "@/lib/utils";
 import confetti from "canvas-confetti";
@@ -78,16 +80,22 @@ export function GamePlay() {
   const startNextLeg = useGameStore((state) => state.startNextLeg);
   const currentLeg = useGameStore((state) => state.currentLeg);
   const handleDartThrow = useGameStore((state) => state.handleDartThrow);
+  const handleVisitTotal = useGameStore((state) => state.handleVisitTotal);
   const handleUndoThrow = useGameStore((state) => state.handleUndoThrow);
   const resetGame = useGameStore((state) => state.resetGame);
   const legWinner = useGameStore((state) => state.legWinner);
   const matchWinner = useGameStore((state) => state.matchWinner);
+  const gamePhase = useGameStore((state) => state.gamePhase);
   const matchStartTime = useGameStore((state) => state.matchStartTime);
   const visitStartTime = useGameStore((state) => state.visitStartTime);
   const matchPausedAt = useGameStore((state) => state.matchPausedAt);
   const dartsInVisit = useGameStore((state) => state.getDartsInVisit());
   const currentScore = useGameStore((state) => state.getCurrentVisitScore());
   const lastThrowBust = useGameStore((state) => state.getIsBust());
+  const currentVisitAggregate = useGameStore(
+    (state) => state.currentVisitAggregate,
+  );
+  const isAggregateVisit = Boolean(currentVisitAggregate);
 
   const { clearPendingGame } = usePendingGame();
 
@@ -97,11 +105,34 @@ export function GamePlay() {
   const [checkoutSuggestion, setCheckoutSuggestion] = useState<string | null>(
     null,
   );
+  const [entryMode, setEntryMode] = useState<"darts" | "total">(() =>
+    isAggregateVisit ? "total" : "darts",
+  );
+  const [totalInput, setTotalInput] = useState(() =>
+    currentVisitAggregate?.enteredScore.toString() ?? "",
+  );
+  const [totalDartCount, setTotalDartCount] = useState(
+    () => currentVisitAggregate?.dartCount ?? 3,
+  );
+  const [doubleCheckoutResult, setDoubleCheckoutResult] = useState<
+    "yes" | "no" | null
+  >(null);
+  const [totalEntryError, setTotalEntryError] = useState<string | null>(null);
   const { isLargeScreen, settings } = useUiSettings();
 
   const activePlayer = players.find((p) => p.id === activePlayerId);
   const canThrowMoreDarts =
-    dartsInVisit < MAX_DARTS_PER_VISIT && !lastThrowBust;
+    dartsInVisit < MAX_DARTS_PER_VISIT && !lastThrowBust && !isAggregateVisit;
+  const canChooseEntryMode =
+    gamePhase === "playing" &&
+    legWinner === null &&
+    matchWinner === null &&
+    dartsInVisit === 0 &&
+    !isAggregateVisit;
+  const needsDoubleCheckoutConfirmation =
+    gameSettings.outMode === "double" &&
+    totalInput !== "" &&
+    Number(totalInput) === activePlayer?.score;
   const disableUndo =
     dartsInVisit === 0 || legWinner !== null || matchWinner !== null;
   const showEnhancedView = settings.enhancedView;
@@ -141,7 +172,7 @@ export function GamePlay() {
   }, [settings.visualGimmicks]);
 
   useEffect(() => {
-    if (gameSettings.checkoutAssist && activePlayer) {
+    if (gameSettings.checkoutAssist && activePlayer && !isAggregateVisit) {
       const remainingDarts = 3 - dartsInVisit;
       const checkout = findCheckout(
         activePlayer.score,
@@ -158,6 +189,7 @@ export function GamePlay() {
     dartsInVisit,
     gameSettings.checkoutAssist,
     gameSettings.outMode,
+    isAggregateVisit,
   ]);
 
   useEffect(() => {
@@ -217,14 +249,196 @@ export function GamePlay() {
     handleDartThrow(scoreAfterModifier, modifier);
   };
 
+  const submitVisitTotal = () => {
+    if (totalInput.trim() === "") {
+      setTotalEntryError("Enter a visit total.");
+      return;
+    }
+    if (needsDoubleCheckoutConfirmation && doubleCheckoutResult === null) {
+      setTotalEntryError("Confirm whether the visit finished on a double.");
+      return;
+    }
+
+    const result: VisitTotalResult = handleVisitTotal(
+      Number(totalInput),
+      totalDartCount,
+      doubleCheckoutResult === "yes",
+    );
+    if (!result.accepted) {
+      const messages: Record<typeof result.reason, string> = {
+        "active-player-not-found": "The active player could not be found.",
+        "game-not-active": "The current leg is already complete.",
+        "visit-already-started":
+          "Undo or finish the current dart-level visit before entering a total.",
+        "invalid-total": "Enter a whole-number total from 0 to 180.",
+        "invalid-dart-count": "Choose between 1 and 3 darts.",
+        "unreachable-total":
+          "That total and dart count do not form a legal visit under these game rules.",
+        "invalid-checkout-confirmation":
+          "That total is not possible with the selected final double result.",
+      };
+      setTotalEntryError(messages[result.reason]);
+      return;
+    }
+
+    setTotalEntryError(null);
+    setDoubleCheckoutResult(null);
+  };
+
+  const entryModeControls = (
+    <div
+      className="mb-3 grid grid-cols-2 gap-2"
+      role="group"
+      aria-label="Score entry mode"
+    >
+      <Button
+        type="button"
+        variant={entryMode === "darts" ? "default" : "outline"}
+        disabled={!canChooseEntryMode}
+        onClick={() => {
+          if (canChooseEntryMode) setEntryMode("darts");
+        }}
+      >
+        Individual darts
+      </Button>
+      <Button
+        type="button"
+        variant={entryMode === "total" ? "default" : "outline"}
+        disabled={!canChooseEntryMode}
+        onClick={() => {
+          if (canChooseEntryMode) setEntryMode("total");
+        }}
+      >
+        Fast visit total
+      </Button>
+    </div>
+  );
+
+  const fastVisitEntry = (
+    <Card>
+      <CardContent className="space-y-3 p-4">
+        <label htmlFor="visit-total" className="block text-sm font-medium">
+          Total scored this visit
+        </label>
+        <Input
+          id="visit-total"
+          type="number"
+          min={0}
+          max={180}
+          step={1}
+          inputMode="numeric"
+          placeholder="0–180"
+          value={totalInput}
+          disabled={!canChooseEntryMode}
+          onChange={(event) => {
+            setTotalInput(event.target.value);
+            setTotalEntryError(null);
+            setDoubleCheckoutResult(null);
+          }}
+        />
+        <div>
+          <p className="mb-2 text-sm font-medium">Darts thrown</p>
+          <div
+            className="grid grid-cols-3 gap-2"
+            role="group"
+            aria-label="Darts thrown"
+          >
+            {[1, 2, 3].map((count) => (
+              <Button
+                key={count}
+                type="button"
+                variant={totalDartCount === count ? "default" : "outline"}
+                disabled={!canChooseEntryMode}
+                aria-pressed={totalDartCount === count}
+                onClick={() => setTotalDartCount(count)}
+              >
+                {count}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Enter a possible board total and the actual number of darts.
+          Individual hit locations and double attempts are not recorded.
+        </p>
+        {needsDoubleCheckoutConfirmation && (
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="text-sm font-medium">
+              Double-out: did the visit finish on a double?
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={doubleCheckoutResult === "yes" ? "default" : "outline"}
+                disabled={!canChooseEntryMode}
+                aria-pressed={doubleCheckoutResult === "yes"}
+                onClick={() => setDoubleCheckoutResult("yes")}
+              >
+                Yes, checkout
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={doubleCheckoutResult === "no" ? "default" : "outline"}
+                disabled={!canChooseEntryMode}
+                aria-pressed={doubleCheckoutResult === "no"}
+                onClick={() => setDoubleCheckoutResult("no")}
+              >
+                No, bust
+              </Button>
+            </div>
+          </div>
+        )}
+        {totalEntryError && (
+          <p role="alert" className="text-destructive text-sm">
+            {totalEntryError}
+          </p>
+        )}
+        <Button
+          type="button"
+          className="w-full"
+          disabled={!canChooseEntryMode}
+          onClick={submitVisitTotal}
+        >
+          Enter visit total
+        </Button>
+      </CardContent>
+    </Card>
+  );
+
+  const scoreEntry =
+    entryMode === "darts" ? (
+      <>
+        {entryModeControls}
+        <ScoreKeypad
+          onScoreEntry={handleScoreEntry}
+          canThrowMoreDarts={canThrowMoreDarts}
+        />
+      </>
+    ) : (
+      <>
+        {entryModeControls}
+        {fastVisitEntry}
+      </>
+    );
+
   const endTurn = () => {
-    finishVisit();
+    const result = finishVisit();
+    if (result.completed) {
+      setTotalInput("");
+      setDoubleCheckoutResult(null);
+      setTotalEntryError(null);
+    }
   };
 
   const handleLegComplete = () => {
     setShowLegWonModal(false);
     startNextLeg();
     setShow180(false);
+    setTotalInput("");
+    setDoubleCheckoutResult(null);
+    setTotalEntryError(null);
   };
 
   const handleUndo = () => {
@@ -232,6 +446,9 @@ export function GamePlay() {
 
     if (result.success) {
       setShow180(false);
+      if (result.wasAggregate) {
+        setTotalEntryError(null);
+      }
     }
   };
 
@@ -274,12 +491,7 @@ export function GamePlay() {
       {showEnhancedView ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-            <div className="lg:w-1/2">
-              <ScoreKeypad
-                onScoreEntry={handleScoreEntry}
-                canThrowMoreDarts={canThrowMoreDarts}
-              />
-            </div>
+            <div className="lg:w-1/2">{scoreEntry}</div>
             {!isLargeScreen && <Dartboard {...dartboardProps} />}
             {isLargeScreen && (
               <div className="w-1/2">
@@ -305,10 +517,7 @@ export function GamePlay() {
         </div>
       ) : (
         <>
-          <ScoreKeypad
-            onScoreEntry={handleScoreEntry}
-            canThrowMoreDarts={canThrowMoreDarts}
-          />
+          {scoreEntry}
           <div className="mt-4">
             <VisitActionButtons
               dartsInVisit={dartsInVisit}
