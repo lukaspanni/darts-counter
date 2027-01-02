@@ -20,16 +20,23 @@ export function useGameEventEffects() {
   const gameSettings = useGameStore((state) => state.gameSettings);
   const currentLeg = useGameStore((state) => state.currentLeg);
   const currentVisitDarts = useGameStore((state) => state.currentVisitDarts);
+  const currentVisitAggregate = useGameStore(
+    (state) => state.currentVisitAggregate,
+  );
+  const currentVisitDartCount = useGameStore((state) =>
+    state.getDartsInVisit(),
+  );
+  const currentVisitScore = useGameStore((state) =>
+    state.getCurrentVisitScore(),
+  );
+  const currentVisitBust = useGameStore((state) => state.getIsBust());
   const activePlayerId = useGameStore((state) => state.activePlayerId);
   const gamePhase = useGameStore((state) => state.gamePhase);
   const legWinner = useGameStore((state) => state.legWinner);
   const matchWinner = useGameStore((state) => state.matchWinner);
 
   useEffect(() => {
-    if (
-      liveStreamState.isActive &&
-      liveStreamState.status === "connected"
-    ) {
+    if (liveStreamState.isActive && liveStreamState.status === "connected") {
       sendEvent({
         type: "gameUpdate",
         metadata: {
@@ -45,6 +52,15 @@ export function useGameEventEffects() {
           })),
           currentLeg,
           currentVisitHits: visitHits(currentVisitDarts),
+          currentVisit: {
+            entryMode: currentVisitAggregate ? "aggregate" : "darts",
+            dartCount: currentVisitDartCount,
+            score: currentVisitScore,
+            ...(currentVisitAggregate
+              ? { enteredScore: currentVisitAggregate.enteredScore }
+              : {}),
+            isBust: currentVisitBust,
+          },
           activePlayerId,
           gamePhase,
           legWinner,
@@ -60,6 +76,10 @@ export function useGameEventEffects() {
     gameSettings,
     currentLeg,
     currentVisitDarts,
+    currentVisitAggregate,
+    currentVisitDartCount,
+    currentVisitScore,
+    currentVisitBust,
     activePlayerId,
     gamePhase,
     legWinner,
@@ -94,6 +114,19 @@ export function useGameEventEffects() {
           score: event.score,
           validated_score: event.validatedScore,
           modifier: event.modifier,
+          is_bust: event.isBust,
+        });
+        return;
+      }
+
+      if (event.type === "visitTotalEntered") {
+        posthog.capture("visit_total_entered", {
+          history_event: "visit_total_entered",
+          leg_number: event.legNumber,
+          player_name: event.playerName,
+          entered_score: event.enteredScore,
+          validated_score: event.validatedScore,
+          darts_in_visit: event.dartsInVisit,
           is_bust: event.isBust,
         });
         return;

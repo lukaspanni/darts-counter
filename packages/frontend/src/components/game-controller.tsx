@@ -22,6 +22,7 @@ export function GameController() {
     activePlayerId,
     currentVisitScores,
     currentVisitDarts,
+    currentVisitAggregate,
     historyLegs,
     matchWinner,
     matchStartTime,
@@ -52,6 +53,7 @@ export function GameController() {
       currentLeg,
       currentVisitScores,
       currentVisitDarts,
+      currentVisitAggregate,
       historyLegs,
     });
   }, [
@@ -64,6 +66,7 @@ export function GameController() {
     currentLeg,
     currentVisitScores,
     currentVisitDarts,
+    currentVisitAggregate,
     savePendingGame,
   ]);
 

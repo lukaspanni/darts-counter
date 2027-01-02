@@ -14,16 +14,16 @@ export interface PlayerStats {
   matchWinPercentage: number;
   averageScore: number; // Average per dart
   averagePerVisit: number; // 3-dart average
-  firstNineAverage: number;
+  firstNineAverage: number | null;
   highestVisit: number;
   total180s: number;
   oneEightiesPerMatch: number;
   total100PlusVisits: number;
-  checkoutAttempts: number;
-  checkoutSuccesses: number;
-  checkoutPercentage: number;
+  checkoutAttempts: number | null;
+  checkoutSuccesses: number | null;
+  checkoutPercentage: number | null;
   averageDartsToFinish: number;
-  missedDoublesPerLeg: number;
+  missedDoublesPerLeg: number | null;
   legsWon: number;
   legsPlayed: number;
   legWinPercentage: number;
@@ -45,12 +45,14 @@ type PlayerAccumulator = {
   totalDarts: number;
   firstNineScored: number;
   firstNineDarts: number;
+  firstNineIncomplete: boolean;
   highestVisit: number;
   total180s: number;
   total100PlusVisits: number;
   checkoutAttempts: number;
   checkoutSuccesses: number;
   missedDoubles: number;
+  checkoutStatsIncomplete: boolean;
   legsWon: number;
   legsPlayed: number;
   dartsToFinishTotal: number;
@@ -68,12 +70,14 @@ function createPlayerAccumulator(name: string): PlayerAccumulator {
     totalDarts: 0,
     firstNineScored: 0,
     firstNineDarts: 0,
+    firstNineIncomplete: false,
     highestVisit: 0,
     total180s: 0,
     total100PlusVisits: 0,
     checkoutAttempts: 0,
     checkoutSuccesses: 0,
     missedDoubles: 0,
+    checkoutStatsIncomplete: false,
     legsWon: 0,
     legsPlayed: 0,
     dartsToFinishTotal: 0,
@@ -146,26 +150,40 @@ function applyVisitToStats(
 ): number {
   let nextDartsThrownInLeg = dartsThrownInLeg;
 
-  visit.darts.forEach((dart) => {
-    if (nextDartsThrownInLeg < 9) {
-      stats.firstNineScored += dart.validatedScore;
-      stats.firstNineDarts += 1;
+  const visitDartCount = visit.dartCount ?? visit.darts.length;
+  if (visit.entryMode === "aggregate") {
+    stats.checkoutStatsIncomplete = true;
+    // The aggregate score is exact only when the whole visit falls inside the
+    // first nine; a visit crossing dart nine cannot be split without hit data.
+    if (nextDartsThrownInLeg + visitDartCount <= 9) {
+      stats.firstNineScored += visit.totalScore;
+      stats.firstNineDarts += visitDartCount;
+    } else if (nextDartsThrownInLeg < 9) {
+      stats.firstNineIncomplete = true;
     }
-    nextDartsThrownInLeg += 1;
+    nextDartsThrownInLeg += visitDartCount;
+  } else {
+    visit.darts.forEach((dart) => {
+      if (nextDartsThrownInLeg < 9) {
+        stats.firstNineScored += dart.validatedScore;
+        stats.firstNineDarts += 1;
+      }
+      nextDartsThrownInLeg += 1;
 
-    if (dart.isCheckoutAttempt) {
-      stats.checkoutAttempts += 1;
-    }
-    if (dart.isCheckoutSuccess) {
-      stats.checkoutSuccesses += 1;
-    }
-    if (dart.isMissedDouble) {
-      stats.missedDoubles += 1;
-    }
-  });
+      if (dart.isCheckoutAttempt) {
+        stats.checkoutAttempts += 1;
+      }
+      if (dart.isCheckoutSuccess) {
+        stats.checkoutSuccesses += 1;
+      }
+      if (dart.isMissedDouble) {
+        stats.missedDoubles += 1;
+      }
+    });
+  }
 
   stats.totalScored += visit.totalScore;
-  stats.totalDarts += visit.darts.length;
+  stats.totalDarts += visitDartCount;
   stats.highestVisit = Math.max(stats.highestVisit, visit.totalScore);
   stats.total180s += visit.totalScore === 180 ? 1 : 0;
   stats.total100PlusVisits += visit.totalScore >= 100 ? 1 : 0;
@@ -248,12 +266,14 @@ function buildPlayerStats(player: PlayerAccumulator): PlayerStats {
     ),
     averageScore: Number(averagePerDart.toFixed(2)),
     averagePerVisit: Number(averagePerVisit.toFixed(2)),
-    firstNineAverage: safeDivideAndRound(
-      player.firstNineScored,
-      player.firstNineDarts,
-      2,
-      DARTS_PER_VISIT,
-    ),
+    firstNineAverage: player.firstNineIncomplete
+      ? null
+      : safeDivideAndRound(
+          player.firstNineScored,
+          player.firstNineDarts,
+          2,
+          DARTS_PER_VISIT,
+        ),
     highestVisit: player.highestVisit,
     total180s: player.total180s,
     oneEightiesPerMatch: safeDivideAndRound(
@@ -261,20 +281,22 @@ function buildPlayerStats(player: PlayerAccumulator): PlayerStats {
       player.matchesPlayed,
     ),
     total100PlusVisits: player.total100PlusVisits,
-    checkoutAttempts: player.checkoutAttempts,
-    checkoutSuccesses: player.checkoutSuccesses,
-    checkoutPercentage: calculatePercentage(
-      player.checkoutSuccesses,
-      player.checkoutAttempts,
-    ),
+    checkoutAttempts: player.checkoutStatsIncomplete
+      ? null
+      : player.checkoutAttempts,
+    checkoutSuccesses: player.checkoutStatsIncomplete
+      ? null
+      : player.checkoutSuccesses,
+    checkoutPercentage: player.checkoutStatsIncomplete
+      ? null
+      : calculatePercentage(player.checkoutSuccesses, player.checkoutAttempts),
     averageDartsToFinish: safeDivideAndRound(
       player.dartsToFinishTotal,
       player.finishedLegs,
     ),
-    missedDoublesPerLeg: safeDivideAndRound(
-      player.missedDoubles,
-      player.legsPlayed,
-    ),
+    missedDoublesPerLeg: player.checkoutStatsIncomplete
+      ? null
+      : safeDivideAndRound(player.missedDoubles, player.legsPlayed),
     legsWon: player.legsWon,
     legsPlayed: player.legsPlayed,
     legWinPercentage: calculatePercentage(player.legsWon, player.legsPlayed),

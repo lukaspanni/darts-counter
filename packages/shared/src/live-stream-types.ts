@@ -69,6 +69,15 @@ export const liveStreamGameMetadataSchema = z.object({
     )
     .max(3)
     .optional(),
+  currentVisit: z
+    .object({
+      entryMode: z.enum(["darts", "aggregate"]),
+      dartCount: z.number().int().min(0).max(3),
+      score: z.number().int().min(0).max(180),
+      enteredScore: z.number().int().min(0).max(180).optional(),
+      isBust: z.boolean(),
+    })
+    .optional(),
   currentLeg: z.number(),
   activePlayerId: z.number(),
   gamePhase: gamePhaseSchema,

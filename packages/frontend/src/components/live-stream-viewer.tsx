@@ -32,7 +32,9 @@ export function LiveStreamViewer({ gameId }: LiveStreamViewerProps) {
 }
 
 function LiveStreamViewerSession({ gameId }: LiveStreamViewerProps) {
-  const sessionRef = useRef<ReturnType<typeof createViewerSession> | null>(null);
+  const sessionRef = useRef<ReturnType<typeof createViewerSession> | null>(
+    null,
+  );
   const [metadata, setMetadata] = useState<LiveStreamGameMetadata | null>(null);
   const [status, setStatus] = useState<
     "connecting" | "connected" | "disconnected" | "error"
@@ -183,13 +185,29 @@ function LiveStreamViewerSession({ gameId }: LiveStreamViewerProps) {
 
         {/* Dartboard */}
         <Card>
-          <CardContent className="flex justify-center pt-6">
+          <CardContent className="flex flex-col items-center gap-2 pt-6">
             <DartboardViewer
               hits={(metadata.currentVisitHits ?? []).map((hit, index) => ({
                 ...hit,
                 dartNumber: index + 1,
               }))}
             />
+            {metadata.currentVisit && metadata.currentVisit.dartCount > 0 && (
+              <div className="text-center text-sm">
+                <p>
+                  {metadata.currentVisit.entryMode === "aggregate"
+                    ? `Entered total: ${metadata.currentVisit.enteredScore ?? metadata.currentVisit.score}`
+                    : `Visit score: ${metadata.currentVisit.score}`}{" "}
+                  · {metadata.currentVisit.dartCount}/3 darts
+                  {metadata.currentVisit.isBust ? " · Bust" : ""}
+                </p>
+                {metadata.currentVisit.entryMode === "aggregate" && (
+                  <p className="text-muted-foreground text-xs">
+                    Total entered; exact hit locations not recorded
+                  </p>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 

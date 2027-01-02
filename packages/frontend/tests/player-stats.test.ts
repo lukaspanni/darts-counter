@@ -215,6 +215,46 @@ const gameHistoryFixture: GameHistory[] = [
   },
 ];
 
+const aggregateGameHistoryFixture: GameHistory[] = [
+  {
+    id: "550e8400-e29b-41d4-a716-446655440003",
+    date: "2026-02-03T10:00:00.000Z",
+    players: [{ id: 1, name: "Solo", legsWon: 1 }],
+    winner: "Solo",
+    gameMode: "501 single out",
+    legsPlayed: 1,
+    settings: {
+      startingScore: 501,
+      outMode: "single",
+      gameMode: "firstTo",
+      targetLegs: 1,
+      checkoutAssist: false,
+    },
+    legs: [
+      {
+        legNumber: 1,
+        winnerPlayerId: 1,
+        visits: [
+          {
+            playerId: 1,
+            playerName: "Solo",
+            legNumber: 1,
+            darts: [],
+            entryMode: "aggregate",
+            dartCount: 2,
+            aggregateScore: 100,
+            isBust: false,
+            totalScore: 100,
+            startedScore: 501,
+            endedScore: 401,
+            timestamp: "2026-02-03T10:01:00.000Z",
+          },
+        ],
+      },
+    ],
+  },
+];
+
 describe("calculatePlayerStats", () => {
   test("computes advanced match and checkout metrics from visit history", () => {
     const stats = calculatePlayerStats(gameHistoryFixture);
@@ -243,6 +283,24 @@ describe("calculatePlayerStats", () => {
     expect(bob?.checkoutSuccesses).toBe(2);
     expect(bob?.checkoutPercentage).toBe(100);
     expect(bob?.averageDartsToFinish).toBe(2.67);
+  });
+});
+
+describe("aggregate visit averages", () => {
+  test("uses explicit aggregate dart counts in match and running averages", () => {
+    const [stats] = calculatePlayerStats(aggregateGameHistoryFixture);
+
+    expect(stats).toMatchObject({
+      averageScore: 50,
+      averagePerVisit: 150,
+      firstNineAverage: 150,
+      averageDartsToFinish: 2,
+    });
+    expect(stats?.checkoutAttempts).toBeNull();
+
+    expect(
+      calculatePlayerAverageHistory(aggregateGameHistoryFixture, "Solo"),
+    ).toMatchObject([{ name: "Solo", average: 150, matchNumber: 1 }]);
   });
 });
 

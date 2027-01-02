@@ -25,10 +25,12 @@ function PlayerStatBadge({
   label,
   value,
   highlight,
+  title,
 }: {
   label: string;
   value: string | number;
   highlight?: boolean;
+  title?: string;
 }) {
   return (
     <div className="flex flex-col">
@@ -36,6 +38,7 @@ function PlayerStatBadge({
         {label}
       </span>
       <span
+        title={title}
         className={cn(
           "text-sm font-semibold tabular-nums",
           highlight && "text-purple-600 dark:text-purple-400",
@@ -130,13 +133,27 @@ function PlayerCard({
         <div className="mt-3 grid grid-cols-3 gap-3 border-t border-border/50 pt-3 sm:grid-cols-4 lg:grid-cols-5">
           <PlayerStatBadge
             label="1st 9 Avg"
-            value={player.firstNineAverage.toFixed(1)}
+            value={player.firstNineAverage?.toFixed(1) ?? "—"}
+            title={
+              player.firstNineAverage === null
+                ? "Unavailable: an aggregate visit crossed the first-nine boundary"
+                : undefined
+            }
           />
           <PlayerStatBadge label="Highest" value={player.highestVisit} />
           <PlayerStatBadge label="100+" value={player.total100PlusVisits} />
           <PlayerStatBadge
             label="Checkout"
-            value={`${player.checkoutPercentage}%`}
+            value={
+              player.checkoutPercentage === null
+                ? "—"
+                : `${player.checkoutPercentage}%`
+            }
+            title={
+              player.checkoutPercentage === null
+                ? "Unavailable: aggregate visits do not record dart-level checkout attempts"
+                : undefined
+            }
           />
           <PlayerStatBadge
             label="Avg Finish"
@@ -144,7 +161,12 @@ function PlayerCard({
           />
           <PlayerStatBadge
             label="Missed Dbl"
-            value={player.missedDoublesPerLeg.toFixed(1)}
+            value={player.missedDoublesPerLeg?.toFixed(1) ?? "—"}
+            title={
+              player.missedDoublesPerLeg === null
+                ? "Unavailable: aggregate visits do not record dart-level double attempts"
+                : undefined
+            }
           />
           <PlayerStatBadge
             label="Leg Win"

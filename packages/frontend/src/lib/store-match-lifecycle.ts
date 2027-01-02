@@ -7,7 +7,7 @@ type ThrowContext = {
   legNumber: number;
   playerCount: number;
   gameSettings: GameSettings;
-  currentLegScores: number[];
+  currentVisitScores: number[];
   score: number;
   modifier: ScoreModifier;
   newScore: number;
@@ -47,7 +47,6 @@ export type CompletedLegState = {
   visitStartTime: null;
 };
 
-
 export function rotateActivePlayer(
   players: Player[],
   activePlayerId: number,
@@ -65,12 +64,22 @@ export function buildThrowResult(context: ThrowContext): BuiltThrowResult {
   const isMatchWin =
     context.isLegWin &&
     context.player.legsWon + 1 >= getRequiredLegsToWin(context.gameSettings);
-  const scoreDelta = context.player.score - context.newScore;
+  const priorVisitScore = context.currentVisitScores.reduce(
+    (sum, score) => sum + score,
+    0,
+  );
+  const newScore = context.isBust
+    ? context.player.score + priorVisitScore
+    : context.newScore;
+  const scoreDelta = context.isBust
+    ? -priorVisitScore
+    : context.player.score - newScore;
   const totalScoreAfter = context.player.totalScore + scoreDelta;
   const dartsThrownAfter = context.player.dartsThrown + 1;
-  const currentVisitTotal =
-    context.currentLegScores.reduce((sum, score) => sum + score, 0) +
-    context.validatedScore;
+  const currentVisitTotal = context.isBust
+    ? 0
+    : context.currentVisitScores.reduce((sum, score) => sum + score, 0) +
+      context.validatedScore;
   const winnerAverage =
     dartsThrownAfter > 0
       ? Number(((totalScoreAfter / dartsThrownAfter) * 3).toFixed(2))
@@ -95,7 +104,7 @@ export function buildThrowResult(context: ThrowContext): BuiltThrowResult {
       score: context.score,
       modifier: context.modifier,
       validatedScore: context.validatedScore,
-      newScore: context.newScore,
+      newScore,
       isBust: context.isBust,
       isLegWin: context.isLegWin,
       currentVisitTotal,
@@ -138,7 +147,7 @@ export function buildThrowResult(context: ThrowContext): BuiltThrowResult {
   }
 
   return {
-    newScore: context.newScore,
+    newScore,
     validatedScore: context.validatedScore,
     isBust: context.isBust,
     isLegWin: context.isLegWin,

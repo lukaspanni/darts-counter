@@ -158,4 +158,86 @@ describe("player stats", () => {
       },
     ]);
   });
+
+  it("uses aggregate dart counts without inventing dart-level checkout stats", () => {
+    const aggregateVisit: VisitHistory = {
+      playerId: 1,
+      playerName: "Alice",
+      legNumber: 1,
+      darts: [],
+      entryMode: "aggregate",
+      dartCount: 2,
+      aggregateScore: 100,
+      isBust: false,
+      totalScore: 100,
+      startedScore: 501,
+      endedScore: 401,
+      timestamp: "2026-01-01T12:00:00.000Z",
+    };
+    const stats = calculatePlayerStats([
+      createGame(
+        "33333333-3333-4333-8333-333333333333",
+        "2026-01-01T12:00:00.000Z",
+        "Bob",
+        [
+          {
+            legNumber: 1,
+            winnerPlayerId: null,
+            visits: [aggregateVisit],
+          },
+        ],
+      ),
+    ]);
+
+    expect(stats.find((player) => player.name === "Alice")).toMatchObject({
+      averageScore: 50,
+      averagePerVisit: 150,
+      firstNineAverage: 150,
+      highestVisit: 100,
+      checkoutAttempts: null,
+      checkoutSuccesses: null,
+      checkoutPercentage: null,
+      missedDoublesPerLeg: null,
+    });
+  });
+
+  it("marks the first-nine average unavailable when an aggregate crosses dart nine", () => {
+    const crossingVisit: VisitHistory = {
+      playerId: 1,
+      playerName: "Alice",
+      legNumber: 1,
+      darts: [],
+      entryMode: "aggregate",
+      dartCount: 2,
+      aggregateScore: 100,
+      isBust: false,
+      totalScore: 100,
+      startedScore: 301,
+      endedScore: 201,
+      timestamp: "2026-01-01T12:00:00.000Z",
+    };
+    const stats = calculatePlayerStats([
+      createGame(
+        "44444444-4444-4444-8444-444444444444",
+        "2026-01-01T12:00:00.000Z",
+        "Bob",
+        [
+          {
+            legNumber: 1,
+            winnerPlayerId: null,
+            visits: [
+              createVisit(1, "Alice", 1, [20, 20, 20]),
+              createVisit(1, "Alice", 1, [20, 20, 20]),
+              createVisit(1, "Alice", 1, [20, 20]),
+              crossingVisit,
+            ],
+          },
+        ],
+      ),
+    ]);
+
+    expect(stats.find((player) => player.name === "Alice")?.firstNineAverage).toBe(
+      null,
+    );
+  });
 });
