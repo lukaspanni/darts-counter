@@ -551,17 +551,32 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
         trackedDartsInVisit = 0;
 
         const now = Date.now();
+        const restoredSettings = { ...snapshot.gameSettings };
+        const restoredCurrentVisitScores = [...snapshot.currentVisitScores];
+        const restoredCurrentVisitDarts = snapshot.currentVisitDarts.map(
+          (dart) => ({ ...dart }),
+        );
+        const restoredCurrentVisitAggregate = snapshot.currentVisitAggregate
+          ? { ...snapshot.currentVisitAggregate }
+          : null;
+        const restoredHistoryLegs = snapshot.historyLegs.map((leg) => ({
+          ...leg,
+          visits: leg.visits.map((visit) => ({
+            ...visit,
+            darts: visit.darts.map((dart) => ({ ...dart })),
+          })),
+        }));
         const restoredState: GameStoreState = {
           ...get(),
           matchId: snapshot.matchId,
           players: restoredPlayers,
           activePlayerId: snapshot.activePlayerId,
-          gameSettings: snapshot.gameSettings,
+          gameSettings: restoredSettings,
           currentLeg: snapshot.currentLeg,
-          currentVisitScores: snapshot.currentVisitScores,
-          currentVisitDarts: snapshot.currentVisitDarts,
-          currentVisitAggregate: snapshot.currentVisitAggregate ?? null,
-          historyLegs: snapshot.historyLegs,
+          currentVisitScores: restoredCurrentVisitScores,
+          currentVisitDarts: restoredCurrentVisitDarts,
+          currentVisitAggregate: restoredCurrentVisitAggregate,
+          historyLegs: restoredHistoryLegs,
           legWinner: null,
           matchWinner: null,
           gamePhase: "playing",
@@ -587,18 +602,18 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
           state.matchId = snapshot.matchId;
           state.players = restoredPlayers;
           state.activePlayerId = snapshot.activePlayerId;
-          state.gameSettings = snapshot.gameSettings;
+          state.gameSettings = restoredSettings;
           state.currentLeg = snapshot.currentLeg;
-          state.currentVisitScores = snapshot.currentVisitScores;
-          state.currentVisitDarts = snapshot.currentVisitDarts;
-          state.currentVisitAggregate = snapshot.currentVisitAggregate ?? null;
-          state.historyLegs = snapshot.historyLegs;
-          state.legWinner = null;
+          state.legWinner = restoredState.legWinner;
+          state.currentVisitScores = restoredCurrentVisitScores;
+          state.currentVisitDarts = restoredCurrentVisitDarts;
+          state.currentVisitAggregate = restoredCurrentVisitAggregate;
+          state.historyLegs = restoredHistoryLegs;
           state.matchWinner = null;
           state.gamePhase = "playing";
-          state.matchStartTime = now;
-          state.visitStartTime = now;
-          state.matchPausedAt = null;
+          state.matchStartTime = restoredState.matchStartTime;
+          state.visitStartTime = restoredState.visitStartTime;
+          state.matchPausedAt = restoredState.matchPausedAt;
         });
       },
 
@@ -1089,7 +1104,8 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
         });
 
         const restoredState = get();
-        const newVisitTotal = getCurrentVisitStats(restoredState).currentVisitScore;
+        const newVisitTotal =
+          getCurrentVisitStats(restoredState).currentVisitScore;
         if (entry.wasAggregate) {
           const aggregate = entry.aggregate;
           emitGameEvent({
