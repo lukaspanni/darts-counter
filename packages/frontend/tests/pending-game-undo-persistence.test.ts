@@ -13,6 +13,8 @@ describe("pending-game persistence and undo", () => {
     const state = source.getState();
     const pendingGame: PendingGame = {
       status: "pending",
+      revision: 0,
+      epoch: null,
       snapshot: {
         matchId: state.matchId!,
         date: new Date().toISOString(),
@@ -66,6 +68,8 @@ describe("pending-game persistence and undo", () => {
     const state = source.getState();
     const snapshot: PendingGame = {
       status: "pending",
+      revision: 0,
+      epoch: null,
       snapshot: {
         matchId: state.matchId!,
         date: new Date().toISOString(),
@@ -120,6 +124,8 @@ describe("pending-game persistence and undo", () => {
 
     const pendingGame: PendingGame = {
       status: "pending",
+      revision: 0,
+      epoch: null,
       snapshot: {
         matchId: state.matchId!,
         date: new Date().toISOString(),

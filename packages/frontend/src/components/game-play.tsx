@@ -74,6 +74,7 @@ export function GamePlay() {
   const finishVisit = useGameStore((state) => state.finishVisit);
   const startNextLeg = useGameStore((state) => state.startNextLeg);
   const currentLeg = useGameStore((state) => state.currentLeg);
+  const matchId = useGameStore((state) => state.matchId);
   const handleDartThrow = useGameStore((state) => state.handleDartThrow);
   const handleVisitTotal = useGameStore((state) => state.handleVisitTotal);
   const handleUndoThrow = useGameStore((state) => state.handleUndoThrow);
@@ -93,7 +94,7 @@ export function GamePlay() {
   );
   const isAggregateVisit = Boolean(currentVisitAggregate);
 
-  const { clearPendingGame } = usePendingGame();
+  const { discardPendingGame } = usePendingGame();
 
   const [showLegWonModal, setShowLegWonModal] = useState(false);
   const [show180, setShow180] = useState(false);
@@ -104,8 +105,8 @@ export function GamePlay() {
   const [entryMode, setEntryMode] = useState<"darts" | "total">(() =>
     isAggregateVisit ? "total" : "darts",
   );
-  const [totalInput, setTotalInput] = useState(() =>
-    currentVisitAggregate?.enteredScore.toString() ?? "",
+  const [totalInput, setTotalInput] = useState(
+    () => currentVisitAggregate?.enteredScore.toString() ?? "",
   );
   const [totalDartCount, setTotalDartCount] = useState(
     () => currentVisitAggregate?.dartCount ?? 3,
@@ -201,6 +202,10 @@ export function GamePlay() {
       abortController.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (legWinner !== null) setShowLegWonModal(true);
+  }, [legWinner]);
 
   useEffect(() => {
     if (show180) {
@@ -584,8 +589,10 @@ export function GamePlay() {
         isOpen={showConfirmDialog}
         onClose={() => setShowConfirmDialog(false)}
         onConfirm={() => {
-          clearPendingGame();
-          resetGame();
+          if (!matchId) return;
+          void discardPendingGame(matchId).then((discarded) => {
+            if (discarded) resetGame();
+          });
         }}
         title="Reset Match"
         description="Are you sure you want to reset the match? All progress will be lost."

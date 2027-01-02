@@ -5,6 +5,8 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { GameStoreProvider } from "@/lib/store-provider";
 import { getFeatureFlags } from "@/lib/get-feature-flags";
+import { OfflineSupport } from "@/components/offline-support";
+import { PendingGameProvider } from "@/lib/hooks/use-pending-game";
 
 export const metadata: Metadata = {
   title: "Darts Scorer",
@@ -27,16 +29,19 @@ export default async function RootLayout({
           attribute="class"
           disableTransitionOnChange
         >
-          <GameStoreProvider>
-            <div className="flex min-h-screen flex-col divide-y">
-              <Header />
-              <div id="posthog-feature-flags" hidden>
-                {JSON.stringify(featureFlags)}
+          <PendingGameProvider>
+            <GameStoreProvider>
+              <div className="flex min-h-screen flex-col divide-y">
+                <Header />
+                <OfflineSupport />
+                <div id="posthog-feature-flags" hidden>
+                  {JSON.stringify(featureFlags)}
+                </div>
+                {children}
+                <Footer />
               </div>
-              {children}
-              <Footer />
-            </div>
-          </GameStoreProvider>
+            </GameStoreProvider>
+          </PendingGameProvider>
         </ThemeProvider>
       </body>
     </html>

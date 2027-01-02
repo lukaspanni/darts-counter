@@ -7,8 +7,11 @@ import { GameOver } from "@/components/game-over";
 import { useGameEventEffects } from "@/lib/hooks/use-game-event-effects";
 import { useGameHistory } from "@/lib/hooks/use-game-history";
 import { usePendingGame } from "@/lib/hooks/use-pending-game";
-import { useEffect, useRef } from "react";
-import { useGameStore } from "@/lib/store-provider";
+import { useEffect, useRef, type ReactNode } from "react";
+import { useGameStore, useGameStoreApi } from "@/lib/store-provider";
+import { subscribeToPendingGame } from "@/lib/pending-game-subscription";
+import { createPendingGameSnapshot } from "@/lib/pending-game-storage";
+import { PendingGameRecoveryNotice } from "@/components/pending-game-recovery-notice";
 
 export function GameController() {
   useGameEventEffects();
@@ -19,10 +22,6 @@ export function GameController() {
     gamePhase,
     players,
     matchId,
-    activePlayerId,
-    currentVisitScores,
-    currentVisitDarts,
-    currentVisitAggregate,
     historyLegs,
     matchWinner,
     matchStartTime,
@@ -30,82 +29,60 @@ export function GameController() {
     resetGame,
     handleUndoThrow,
   } = useGameStore((state) => state);
+  const store = useGameStoreApi();
 
   const { gameHistory, addGame, removeGame } = useGameHistory();
-  const { savePendingGame, clearPendingGame } = usePendingGame();
+  const {
+    savePendingGame,
+    completePendingGameForMatch,
+    recoveryGames,
+    storageError,
+  } = usePendingGame();
   const recordedMatchId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (gamePhase !== "playing") {
-      return;
-    }
-
-    const hasAnyVisits = historyLegs.some((leg) => leg.visits.length > 0);
-    if (!hasAnyVisits || !matchId) {
-      return;
-    }
-
-    savePendingGame({
-      matchId,
-      date: new Date().toISOString(),
-      players,
-      activePlayerId,
-      gameSettings,
-      currentLeg,
-      currentVisitScores,
-      currentVisitDarts,
-      currentVisitAggregate,
-      historyLegs,
-    });
-  }, [
-    gamePhase,
-    historyLegs,
-    matchId,
-    players,
-    activePlayerId,
-    gameSettings,
-    currentLeg,
-    currentVisitScores,
-    currentVisitDarts,
-    currentVisitAggregate,
-    savePendingGame,
-  ]);
+    return subscribeToPendingGame(store, savePendingGame);
+  }, [store, savePendingGame]);
 
   useEffect(() => {
     if (
-      gamePhase === "gameOver" &&
-      matchWinner !== null &&
-      matchId !== null &&
-      recordedMatchId.current !== matchId
+      gamePhase !== "gameOver" ||
+      matchWinner === null ||
+      matchId === null ||
+      recordedMatchId.current === matchId
     ) {
-      recordedMatchId.current = matchId;
-      clearPendingGame();
-
-      const winnerPlayer = players.find((p) => p.id === matchWinner);
-      const totalDurationMs = matchStartTime
-        ? (matchPausedAt ?? Date.now()) - matchStartTime
-        : undefined;
-      const newGameHistory = {
-        id: matchId,
-        date: new Date().toISOString(),
-        players: players.map((p) => ({
-          id: p.id,
-          name: p.name,
-          legsWon: p.legsWon,
-        })),
-        winner: winnerPlayer?.name || "",
-        gameMode: `${gameSettings.startingScore} ${gameSettings.outMode} out`,
-        legsPlayed: currentLeg,
-        settings: gameSettings,
-        legs: historyLegs,
-        totalDurationMs,
-      };
-      addGame(newGameHistory);
+      return;
     }
+    recordedMatchId.current = matchId;
+    void completePendingGameForMatch(
+      matchId,
+      createPendingGameSnapshot(store.getState()) ?? undefined,
+    );
+
+    const winnerPlayer = players.find((p) => p.id === matchWinner);
+    const totalDurationMs = matchStartTime
+      ? (matchPausedAt ?? Date.now()) - matchStartTime
+      : undefined;
+    const newGameHistory = {
+      id: matchId,
+      date: new Date().toISOString(),
+      players: players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        legsWon: p.legsWon,
+      })),
+      winner: winnerPlayer?.name || "",
+      gameMode: `${gameSettings.startingScore} ${gameSettings.outMode} out`,
+      legsPlayed: currentLeg,
+      settings: gameSettings,
+      legs: historyLegs,
+      totalDurationMs,
+    };
+    addGame(newGameHistory);
   }, [
     gamePhase,
     matchWinner,
-    clearPendingGame,
+    completePendingGameForMatch,
     players,
     matchId,
     matchStartTime,
@@ -114,6 +91,7 @@ export function GameController() {
     currentLeg,
     historyLegs,
     addGame,
+    store,
   ]);
 
   const undoWinningDart = () => {
@@ -124,18 +102,22 @@ export function GameController() {
   };
 
   // Render the appropriate component based on game phase
+  let content: ReactNode;
   switch (gamePhase) {
     case "setup":
-      return <GameSetup />;
+      content = <GameSetup />;
+      break;
     case "preGame":
-      return <PreGameStart />;
+      content = <PreGameStart />;
+      break;
     case "playing":
-      return <GamePlay />;
+      content = <GamePlay />;
+      break;
     case "gameOver":
       if (matchWinner !== null) {
         const winner = players.find((p) => p.id === matchWinner);
         if (winner) {
-          return (
+          content = (
             <GameOver
               winner={winner}
               players={players}
@@ -146,11 +128,23 @@ export function GameController() {
               onUndoWin={undoWinningDart}
             />
           );
+          break;
         }
       }
       // Fallback in case of error
-      return <GameSetup />;
+      content = <GameSetup />;
+      break;
     default:
-      return <GameSetup />;
+      content = <GameSetup />;
   }
+
+  return (
+    <>
+      <PendingGameRecoveryNotice
+        recoveryGames={recoveryGames}
+        message={storageError}
+      />
+      {content}
+    </>
+  );
 }

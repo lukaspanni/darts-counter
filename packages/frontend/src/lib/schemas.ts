@@ -12,7 +12,7 @@ export const playerSchema = z.object({
   legsWon: z.number(),
   dartsThrown: z.number(),
   totalScore: z.number(),
-  // Each inner array holds individual dart scores for a leg, not a visit.
+  // Each inner array holds all dart scores for a leg, not a visit.
   // Aggregate visits add no fabricated darts; a leg can exceed three darts.
   scoreHistory: z.array(z.array(z.number())),
 });
@@ -150,6 +150,7 @@ export const pendingGameSnapshotSchema = z.object({
   activePlayerId: z.number(),
   gameSettings: gameSettingsSchema,
   currentLeg: z.number(),
+  legWinner: z.number().nullable().optional(),
   currentVisitScores: z.array(z.number()),
   currentVisitDarts: z.array(visitDartSchema),
   currentVisitAggregate: z
@@ -162,10 +163,35 @@ export const pendingGameSnapshotSchema = z.object({
     .nullable()
     .optional(),
   historyLegs: z.array(legHistorySchema),
+  matchStartTime: z.number().nullable().optional(),
+  visitStartTime: z.number().nullable().optional(),
+  matchPausedAt: z.number().nullable().optional(),
 });
 
 export const pendingGameSchema = z.object({
   status: z.literal("pending"),
+  snapshot: pendingGameSnapshotSchema,
+  revision: z.number().int().nonnegative().default(0),
+  epoch: z.string().nullable().default(null),
+});
+
+export const pendingGameTombstoneSchema = z.object({
+  status: z.literal("empty"),
+  revision: z.number().int().nonnegative(),
+  epoch: z.string(),
+});
+
+export const pendingGameRecordSchema = z.discriminatedUnion("status", [
+  pendingGameSchema,
+  pendingGameTombstoneSchema,
+]);
+
+export const pendingGameRecoverySchema = z.object({
+  status: z.literal("recovery"),
+  id: z.string(),
+  createdAt: z.string(),
+  expectedRevision: z.number().int().nonnegative(),
+  expectedEpoch: z.string().nullable(),
   snapshot: pendingGameSnapshotSchema,
 });
 
@@ -191,6 +217,8 @@ export type CurrentVisitAggregate = NonNullable<
 >;
 export type LegHistory = z.infer<typeof legHistorySchema>;
 export type PendingGame = z.infer<typeof pendingGameSchema>;
+export type PendingGameRecord = z.infer<typeof pendingGameRecordSchema>;
+export type PendingGameRecovery = z.infer<typeof pendingGameRecoverySchema>;
 export type PendingGameSnapshot = z.infer<typeof pendingGameSnapshotSchema>;
 export const uiSettingsSchema = z.object({
   enhancedView: z.boolean(),
