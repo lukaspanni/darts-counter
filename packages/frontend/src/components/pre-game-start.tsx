@@ -1,5 +1,5 @@
 import "client-only";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { LiveStreamControl } from "@/components/live-stream-control";
 import { getConfiguredLegCount, getGameModeLabel } from "@/lib/schemas";
@@ -14,8 +14,12 @@ export function PreGameStart() {
   const [startingPlayerId, setStartingPlayerId] = useState<number>(
     players[0]?.id ?? 1,
   );
+  const startRequestedRef = useRef(false);
 
   const handleStartGame = useCallback(() => {
+    if (startRequestedRef.current) return;
+    startRequestedRef.current = true;
+
     posthog.capture("match_started", {
       history_event: "match_started",
       player_count: players.length,
