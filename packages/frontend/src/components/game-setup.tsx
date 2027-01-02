@@ -50,7 +50,20 @@ const legsOptions = [
 export function GameSetup() {
   const { setGameSettings, setPlayers, setGamePhase, restorePendingGame } =
     useGameStore((state) => state);
-  const { pendingGame, clearPendingGame } = usePendingGame();
+  const {
+    pendingGame,
+    claimPendingGame,
+    discardPendingGame,
+    storageStatus,
+    hasStoredGame,
+  } = usePendingGame();
+
+  const resumePendingGame = async (
+    savedGame: NonNullable<typeof pendingGame>,
+  ) => {
+    if (!(await claimPendingGame(savedGame))) return;
+    restorePendingGame(savedGame.snapshot);
+  };
 
   const form = useForm<GameSetupFormValues>({
     resolver: zodResolver(gameSetupSchema),
@@ -78,7 +91,8 @@ export function GameSetup() {
   };
 
   const onSubmit = (data: GameSetupFormValues) => {
-    clearPendingGame();
+    if (storageStatus === "loading" || hasStoredGame) return;
+
     const playerCount = data.player2 && data.player2.trim() !== "" ? 2 : 1;
     const matchLegCount = Number.parseInt(data.matchLegs);
 
@@ -131,27 +145,57 @@ export function GameSetup() {
           <div className="min-w-0">
             <p className="text-sm font-medium">You have an unfinished game</p>
             <p className="text-muted-foreground text-xs">
-              Pick up where you left off, or start fresh.
+              Resume it, or discard it before starting a new match.
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
             <Button
+              type="button"
               size="sm"
               variant="ghost"
-              onClick={clearPendingGame}
+              onClick={() =>
+                void discardPendingGame(pendingGame.snapshot.matchId)
+              }
               className="text-muted-foreground"
             >
-              Discard
+              Discard saved game
             </Button>
             <Button
+              type="button"
               size="sm"
-              onClick={() => restorePendingGame(pendingGame.snapshot)}
+              onClick={() => void resumePendingGame(pendingGame)}
             >
               <RotateCcw className="size-3.5" />
               Resume
             </Button>
           </div>
         </div>
+      )}
+
+      {storageStatus === "unreadable" && (
+        <div
+          role="alert"
+          className="border-destructive/30 bg-destructive/10 mb-6 flex items-center justify-between gap-4 rounded-lg border px-4 py-3"
+        >
+          <p className="text-sm">
+            Saved game data can&apos;t be read. It has not been replaced or
+            deleted.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            onClick={() => void discardPendingGame()}
+          >
+            Discard unreadable data
+          </Button>
+        </div>
+      )}
+
+      {storageStatus === "loading" && (
+        <p className="text-muted-foreground mb-4 text-sm" role="status">
+          Checking for a saved game…
+        </p>
       )}
 
       <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -301,7 +345,11 @@ export function GameSetup() {
             )}
           />
 
-          <Button type="submit" size="lg">
+          <Button
+            type="submit"
+            size="lg"
+            disabled={storageStatus === "loading" || hasStoredGame}
+          >
             Continue
             <ArrowRight className="size-4" />
           </Button>
