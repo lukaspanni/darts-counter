@@ -1,17 +1,17 @@
 import { type GameHistory, gameHistorySchema } from "@/lib/schemas";
 import { useStoredHistory } from "@/lib/hooks/use-stored-history";
-
-const STORAGE_KEY = "game-history-v2";
+import { GAME_HISTORY_STORAGE_KEY } from "../storage-keys";
 
 export function useGameHistory() {
   const { history, addItem, removeItem } = useStoredHistory<GameHistory>(
-    STORAGE_KEY,
+    GAME_HISTORY_STORAGE_KEY,
     gameHistorySchema,
   );
 
   return {
     gameHistory: history,
     addGame: addItem,
-    removeGame: (removeId: string) => removeItem((game) => game.id === removeId),
+    removeGame: (removeId: string) =>
+      removeItem((game) => game.id === removeId),
   };
 }
