@@ -12,7 +12,7 @@ import { Radio, RefreshCw } from "lucide-react";
 import {
   getStatusColor,
   getStatusText,
-  calculateAverage,
+  calculateThreeDartAverage,
 } from "@/lib/live-stream-utils";
 import { formatTimeAgo } from "@/lib/debug-utils";
 import { useFeatureFlagEnabled } from "posthog-js/react";
@@ -224,8 +224,11 @@ function LiveStreamViewerSession({ gameId }: LiveStreamViewerProps) {
             <CardContent>
               <div className="text-muted-foreground flex justify-between text-sm">
                 <span>
-                  Average:{" "}
-                  {calculateAverage(player.totalScore, player.dartsThrown)}
+                  3-dart Average:{" "}
+                  {calculateThreeDartAverage(
+                    player.totalScore,
+                    player.dartsThrown,
+                  )}
                 </span>
                 <span>Darts: {player.dartsThrown}</span>
               </div>

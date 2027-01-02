@@ -75,7 +75,7 @@ export function GameOver({
             <h3 className="mb-2 font-medium">Performance Stats</h3>
             <div className="space-y-2">
               <div className="flex justify-between">
-                <span>Average Score:</span>
+                <span>3-dart Average:</span>
                 <span className="font-medium">{currentAverage}</span>
               </div>
 

@@ -33,7 +33,7 @@ export function getStatusText(
   }
 }
 
-export function calculateAverage(
+export function calculateThreeDartAverage(
   totalScore: number,
   dartsThrown: number,
 ): string {

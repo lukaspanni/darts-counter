@@ -7,6 +7,7 @@ import {
   useElapsedTime,
   formatElapsed,
 } from "@/lib/hooks/use-elapsed-time";
+import { calculateThreeDartAverage } from "@/lib/live-stream-utils";
 
 interface ScoreDisplayProps {
   players: Player[];
@@ -37,11 +38,6 @@ export function ScoreDisplay({
   const matchElapsed = useElapsedTime(matchStartTime, matchPausedAt);
   const visitElapsed = useElapsedTime(visitStartTime);
 
-  // Calculate average score - fixed formula with 2 decimal places
-  const calculateAverage = (player: Player) => {
-    if (player.dartsThrown === 0) return 0;
-    return (player.totalScore / player.dartsThrown).toFixed(2);
-  };
   return (
     <div className="mb-4 space-y-4">
       <Card>
@@ -143,8 +139,13 @@ export function ScoreDisplay({
               <p className="font-medium">{dartsInVisit}/3</p>
             </div>
             <div>
-              <p className="text-muted-foreground">Average</p>
-              <p className="font-medium">{calculateAverage(activePlayer)}</p>
+              <p className="text-muted-foreground">3-dart Average</p>
+              <p className="font-medium">
+                {calculateThreeDartAverage(
+                  activePlayer.totalScore,
+                  activePlayer.dartsThrown,
+                )}
+              </p>
             </div>
             <div>
               <p className="text-muted-foreground flex items-center justify-center gap-1">
