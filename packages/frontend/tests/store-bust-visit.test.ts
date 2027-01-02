@@ -29,6 +29,14 @@ describe("Bust visit recording", () => {
     expect(() => store.getState().handleDartThrow(1, "single")).toThrow(
       "Cannot add individual darts after a bust",
     );
+
+    expect(store.getState().players[0]).toMatchObject({
+      score: 50,
+      totalScore: 0,
+      dartsThrown: 2,
+      scoreHistory: [[20, 0]],
+    });
+
     store.getState().finishVisit();
 
     const visit = getFirstVisit(store);
@@ -36,6 +44,8 @@ describe("Bust visit recording", () => {
     expect(visit.darts[0]!.isBust).toBe(false);
     expect(visit.darts[1]!.isBust).toBe(true);
     expect(visit.totalScore).toBe(0);
+    expect(visit.startedScore).toBe(50);
+    expect(visit.endedScore).toBe(50);
     expect(store.getState().players[0]).toMatchObject({
       score: 50,
       totalScore: 0,
@@ -49,6 +59,11 @@ describe("Bust visit recording", () => {
     store.getState().handleDartThrow(20, "single");
     store.getState().handleDartThrow(20, "single");
     store.getState().handleDartThrow(20, "single"); // 10 remaining, bust
+    expect(store.getState().players[0]).toMatchObject({
+      score: 50,
+      totalScore: 0,
+      dartsThrown: 3,
+    });
     store.getState().finishVisit();
 
     const visit = getFirstVisit(store);
@@ -95,7 +110,9 @@ describe("Bust visit recording", () => {
     const store = startGame({ settings: { startingScore: 50 } });
 
     store.getState().handleDartThrow(20, "single");
-    store.getState().handleDartThrow(40, "single");
+    const bust = store.getState().handleDartThrow(40, "single");
+    expect(bust.currentVisitTotal).toBe(0);
+    expect(store.getState().players[0]?.score).toBe(50);
     expect(store.getState().players[0]).toMatchObject({
       score: 50,
       totalScore: 0,
