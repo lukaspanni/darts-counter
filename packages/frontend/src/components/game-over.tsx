@@ -6,12 +6,17 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import type { Player, GameHistory, GameSettings, LegHistory } from "@/lib/schemas";
+import type {
+  Player,
+  GameHistory,
+  GameSettings,
+  LegHistory,
+} from "@/lib/schemas";
 import { StartNewGameButton } from "./start-new-game-button";
 import { MatchResultCard } from "./match-result-card";
 import { captureAndShare } from "@/lib/share-result";
 import { calculatePlayerStats } from "@/lib/player-stats";
-import { Share2, Download } from "lucide-react";
+import { Share2, Download, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 
 interface GameOverProps {
@@ -21,6 +26,7 @@ interface GameOverProps {
   historyLegs: LegHistory[];
   gameHistory: GameHistory[];
   onNewGame: () => void;
+  onUndoWin: () => void;
 }
 
 export function GameOver({
@@ -30,6 +36,7 @@ export function GameOver({
   historyLegs,
   gameHistory,
   onNewGame,
+  onUndoWin,
 }: GameOverProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isSharing, setIsSharing] = useState(false);
@@ -118,6 +125,10 @@ export function GameOver({
               </>
             )}
           </Button>
+          <Button variant="outline" className="w-full" onClick={onUndoWin}>
+            <RotateCcw className="mr-2 h-4 w-4" />
+            Undo Winning Dart
+          </Button>
         </CardContent>
         <CardFooter>
           <StartNewGameButton onNewGame={onNewGame} />
@@ -125,7 +136,7 @@ export function GameOver({
       </Card>
 
       {/* Off-screen card for image capture */}
-      <div className="fixed left-[-9999px] top-0" aria-hidden="true">
+      <div className="fixed top-0 left-[-9999px]" aria-hidden="true">
         <MatchResultCard
           ref={cardRef}
           players={players}

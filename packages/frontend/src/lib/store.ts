@@ -83,6 +83,7 @@ export type GameStoreState = {
 
 export type GameStoreSelectors = {
   // Derived visit stats
+  canUndo(): boolean;
   getDartsInVisit(): number;
   getCurrentVisitScore(): number;
   getIsBust(): boolean;
@@ -114,6 +115,7 @@ export type UndoResult = {
   lastScore: number;
   newVisitTotal: number;
   wasAggregate?: boolean;
+  scope: "dart" | "visit" | null;
 };
 
 export type VisitTotalResult =
@@ -225,16 +227,280 @@ const initialState: GameStoreState = {
   matchPausedAt: null,
 };
 
+type GameUndoSnapshot = GameStoreState & {
+  trackedDartsInVisit: number;
+};
+
+type GameUndoEntry = {
+  snapshot: GameUndoSnapshot;
+  playerId: number;
+  lastScore: number;
+  scope: "dart" | "visit";
+  wasAggregate?: boolean;
+  aggregate?: CurrentVisitAggregate;
+};
+
+const MAX_UNDO_ACTIONS = 100;
+
+function snapshotGameState(
+  state: GameStoreState,
+  trackedDartsInVisit: number,
+): GameUndoSnapshot {
+  return {
+    gamePhase: state.gamePhase,
+    players: state.players.map((player) => ({
+      ...player,
+      scoreHistory: player.scoreHistory.map((scores) => [...scores]),
+    })),
+    matchId: state.matchId,
+    activePlayerId: state.activePlayerId,
+    gameSettings: { ...state.gameSettings },
+    currentLeg: state.currentLeg,
+    currentVisitScores: [...state.currentVisitScores],
+    currentVisitDarts: state.currentVisitDarts.map((dart) => ({ ...dart })),
+    currentVisitAggregate: state.currentVisitAggregate
+      ? { ...state.currentVisitAggregate }
+      : null,
+    historyLegs: state.historyLegs.map((leg) => ({
+      ...leg,
+      visits: leg.visits.map((visit) => ({
+        ...visit,
+        darts: visit.darts.map((dart) => ({ ...dart })),
+      })),
+    })),
+    legWinner: state.legWinner,
+    matchWinner: state.matchWinner,
+    matchStartTime: state.matchStartTime,
+    visitStartTime: state.visitStartTime,
+    matchPausedAt: state.matchPausedAt,
+    trackedDartsInVisit,
+  };
+}
+
+function rebuildPendingVisitUndoEntries(
+  state: GameStoreState,
+): GameUndoEntry[] | null {
+  if (state.currentVisitAggregate) {
+    if (
+      state.currentVisitDarts.length !== 0 ||
+      state.currentVisitScores.length !== 0
+    ) {
+      return null;
+    }
+
+    const player = state.players.find(
+      (candidate) => candidate.id === state.activePlayerId,
+    );
+    if (!player || player.dartsThrown < state.currentVisitAggregate.dartCount) {
+      return null;
+    }
+
+    const aggregate = state.currentVisitAggregate;
+    const startingScore = aggregate.isBust
+      ? player.score
+      : player.score + aggregate.validatedScore;
+    const validation = validateVisitTotal(
+      startingScore,
+      aggregate.enteredScore,
+      aggregate.dartCount,
+      state.gameSettings.outMode,
+    );
+    if (
+      !validation.valid ||
+      validation.outcome.isBust !== aggregate.isBust ||
+      validation.outcome.isLegWin ||
+      validation.outcome.validatedScore !== aggregate.validatedScore ||
+      player.totalScore < aggregate.validatedScore
+    ) {
+      return null;
+    }
+
+    const reversedState = snapshotGameState(state, 0);
+    const reversedPlayer = reversedState.players.find(
+      (candidate) => candidate.id === state.activePlayerId,
+    );
+    if (!reversedPlayer) return null;
+    if (!aggregate.isBust) {
+      reversedPlayer.score += aggregate.validatedScore;
+      reversedPlayer.totalScore -= aggregate.validatedScore;
+    }
+    reversedPlayer.dartsThrown -= aggregate.dartCount;
+    reversedState.currentVisitAggregate = null;
+    if (
+      reversedPlayer.score < 0 ||
+      reversedPlayer.totalScore < 0 ||
+      reversedPlayer.dartsThrown < 0
+    ) {
+      return null;
+    }
+
+    return [
+      {
+        snapshot: snapshotGameState(reversedState, 0),
+        playerId: state.activePlayerId,
+        lastScore: aggregate.validatedScore,
+        scope: "visit",
+        wasAggregate: true,
+        aggregate: { ...aggregate },
+      },
+    ];
+  }
+
+  const dartsInVisit = state.currentVisitDarts.length;
+  if (dartsInVisit === 0) return [];
+
+  if (
+    dartsInVisit > 3 ||
+    state.currentVisitScores.length !== dartsInVisit ||
+    state.currentVisitDarts.some(
+      (dart, index) => dart.isBust && index !== dartsInVisit - 1,
+    ) ||
+    state.currentVisitDarts.some(
+      (dart, index) =>
+        dart.validatedScore !== state.currentVisitScores[index] ||
+        (dart.isBust && dart.validatedScore !== 0),
+    )
+  ) {
+    return null;
+  }
+
+  const player = state.players.find(
+    (candidate) => candidate.id === state.activePlayerId,
+  );
+  const legScores = player?.scoreHistory[state.currentLeg - 1];
+  if (
+    !player ||
+    !legScores ||
+    legScores.length < dartsInVisit ||
+    player.dartsThrown < dartsInVisit ||
+    legScores
+      .slice(-dartsInVisit)
+      .some((score, index) => score !== state.currentVisitScores[index])
+  ) {
+    return null;
+  }
+
+  const reversedState = snapshotGameState(state, dartsInVisit);
+  const entries = new Array<GameUndoEntry>(dartsInVisit);
+  for (let index = dartsInVisit - 1; index >= 0; index -= 1) {
+    const dart = reversedState.currentVisitDarts.at(-1);
+    const reversedPlayer = reversedState.players.find(
+      (candidate) => candidate.id === state.activePlayerId,
+    );
+    const reversedLegScores =
+      reversedPlayer?.scoreHistory[state.currentLeg - 1];
+    if (!dart || !reversedPlayer || !reversedLegScores) return null;
+
+    // A bust cancels the earlier darts in its visit as well. Reversing it
+    // restores those recorded darts' score effects before they are undone
+    // individually below.
+    if (dart.isBust) {
+      const canceledVisitScore = reversedState.currentVisitDarts
+        .slice(0, -1)
+        .reduce((sum, visitDart) => sum + visitDart.validatedScore, 0);
+      reversedPlayer.score -= canceledVisitScore;
+      reversedPlayer.totalScore += canceledVisitScore;
+    } else {
+      reversedPlayer.score += dart.validatedScore;
+      reversedPlayer.totalScore -= dart.validatedScore;
+    }
+    reversedPlayer.dartsThrown -= 1;
+    reversedLegScores.pop();
+    reversedState.currentVisitScores.pop();
+    reversedState.currentVisitDarts.pop();
+
+    if (
+      reversedPlayer.score < 0 ||
+      reversedPlayer.totalScore < 0 ||
+      reversedPlayer.dartsThrown < 0
+    ) {
+      return null;
+    }
+
+    reversedState.trackedDartsInVisit = index;
+    entries[index] = {
+      snapshot: snapshotGameState(reversedState, index),
+      playerId: state.activePlayerId,
+      lastScore: dart.validatedScore,
+      scope: "dart",
+    };
+  }
+
+  return entries;
+}
+
+function normalizePendingBustScore(
+  players: Player[],
+  snapshot: PendingGameSnapshot,
+): Player[] {
+  const darts = snapshot.currentVisitDarts;
+  if (
+    darts.length < 2 ||
+    !darts.at(-1)?.isBust ||
+    darts.slice(0, -1).some((dart) => dart.isBust) ||
+    snapshot.currentVisitScores.length !== darts.length ||
+    darts.some(
+      (dart, index) =>
+        dart.validatedScore !== snapshot.currentVisitScores[index],
+    )
+  ) {
+    return players;
+  }
+
+  const player = players.find(
+    (candidate) => candidate.id === snapshot.activePlayerId,
+  );
+  const legScores = player?.scoreHistory[snapshot.currentLeg - 1];
+  if (
+    !player ||
+    !legScores ||
+    legScores.length < darts.length ||
+    legScores
+      .slice(-darts.length)
+      .some((score, index) => score !== snapshot.currentVisitScores[index])
+  ) {
+    return players;
+  }
+
+  const canceledVisitScore = darts
+    .slice(0, -1)
+    .reduce((sum, dart) => sum + dart.validatedScore, 0);
+  const previousVisit = snapshot.historyLegs[snapshot.currentLeg - 1]?.visits
+    .filter((visit) => visit.playerId === player.id)
+    .at(-1);
+  const visitStartScore =
+    previousVisit?.endedScore ?? snapshot.gameSettings.startingScore;
+  const legacyBustScore = visitStartScore - canceledVisitScore;
+
+  // Older pending snapshots kept the pre-bust remainder and scoring total.
+  // Correct those values so resumed games match the current bust semantics.
+  if (
+    canceledVisitScore > 0 &&
+    player.score === legacyBustScore &&
+    player.totalScore >= canceledVisitScore
+  ) {
+    player.score += canceledVisitScore;
+    player.totalScore -= canceledVisitScore;
+  }
+
+  return players;
+}
+
 export const createGameStore = (initState: GameStoreState = initialState) => {
   const resolvedState = {
     ...initialState,
     ...initState,
   };
+  const undoHistory: GameUndoEntry[] = [];
+  let trackedDartsInVisit = 0;
+
   return createStore<GameStore>()(
     immer((set, get) => ({
       ...resolvedState,
 
       setPlayers(players) {
+        undoHistory.length = 0;
+        trackedDartsInVisit = 0;
         set((state) => {
           // Guard: Only support 1-2 players
           if (players.length < 1 || players.length > 2) {
@@ -251,6 +517,8 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
       },
 
       setGameSettings(settings) {
+        undoHistory.length = 0;
+        trackedDartsInVisit = 0;
         set({ gameSettings: settings });
       },
 
@@ -263,21 +531,61 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
       },
 
       restorePendingGame(snapshot) {
-        set((state) => {
-          // Guard: Validate player count in restored game
-          if (snapshot.players.length < 1 || snapshot.players.length > 2) {
-            console.warn(
-              `Invalid player count in restored game: ${snapshot.players.length}. Clamping to 1-2 players.`,
-            );
-            snapshot.players = snapshot.players.slice(0, 2);
-            if (snapshot.players.length === 0) {
-              // Cannot restore a game with no players
-              console.error("Cannot restore game with no players");
-              return;
-            }
+        let restoredPlayers = snapshot.players.map((player) => ({
+          ...player,
+          scoreHistory: player.scoreHistory.map((scores) => [...scores]),
+        }));
+        if (restoredPlayers.length < 1 || restoredPlayers.length > 2) {
+          console.warn(
+            `Invalid player count in restored game: ${restoredPlayers.length}. Clamping to 1-2 players.`,
+          );
+          restoredPlayers = restoredPlayers.slice(0, 2);
+          if (restoredPlayers.length === 0) {
+            console.error("Cannot restore game with no players");
+            return;
           }
+        }
+
+        restoredPlayers = normalizePendingBustScore(restoredPlayers, snapshot);
+        undoHistory.length = 0;
+        trackedDartsInVisit = 0;
+
+        const now = Date.now();
+        const restoredState: GameStoreState = {
+          ...get(),
+          matchId: snapshot.matchId,
+          players: restoredPlayers,
+          activePlayerId: snapshot.activePlayerId,
+          gameSettings: snapshot.gameSettings,
+          currentLeg: snapshot.currentLeg,
+          currentVisitScores: snapshot.currentVisitScores,
+          currentVisitDarts: snapshot.currentVisitDarts,
+          currentVisitAggregate: snapshot.currentVisitAggregate ?? null,
+          historyLegs: snapshot.historyLegs,
+          legWinner: null,
+          matchWinner: null,
+          gamePhase: "playing",
+          matchStartTime: now,
+          visitStartTime: now,
+          matchPausedAt: null,
+        };
+        const restoredUndoEntries =
+          rebuildPendingVisitUndoEntries(restoredState);
+        if (restoredUndoEntries) {
+          undoHistory.push(...restoredUndoEntries);
+          trackedDartsInVisit = restoredUndoEntries.length;
+        } else if (
+          snapshot.currentVisitDarts.length > 0 ||
+          snapshot.currentVisitAggregate
+        ) {
+          console.warn(
+            "Cannot restore undo history for an inconsistent pending visit snapshot.",
+          );
+        }
+
+        set((state) => {
           state.matchId = snapshot.matchId;
-          state.players = snapshot.players;
+          state.players = restoredPlayers;
           state.activePlayerId = snapshot.activePlayerId;
           state.gameSettings = snapshot.gameSettings;
           state.currentLeg = snapshot.currentLeg;
@@ -288,12 +596,15 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
           state.legWinner = null;
           state.matchWinner = null;
           state.gamePhase = "playing";
-          state.matchStartTime = Date.now();
-          state.visitStartTime = Date.now();
+          state.matchStartTime = now;
+          state.visitStartTime = now;
+          state.matchPausedAt = null;
         });
       },
 
       startGame() {
+        undoHistory.length = 0;
+        trackedDartsInVisit = 0;
         const now = Date.now();
         set((state) => {
           state.gamePhase = "playing";
@@ -324,6 +635,24 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
 
         if (!activePlayer || dartsInVisit === 0) {
           return { completed: false, events: [] };
+        }
+
+        if (trackedDartsInVisit > 0) {
+          const visitEntries = undoHistory.splice(
+            -trackedDartsInVisit,
+            trackedDartsInVisit,
+          );
+          const firstEntry = visitEntries[0];
+          const lastEntry = visitEntries.at(-1);
+          if (firstEntry && lastEntry) {
+            undoHistory.push({
+              ...firstEntry,
+              playerId: lastEntry.playerId,
+              lastScore: lastEntry.lastScore,
+              scope: "visit",
+            });
+          }
+          trackedDartsInVisit = 0;
         }
 
         const events: GameDomainEvent[] = [
@@ -417,6 +746,8 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
       },
 
       resetGame() {
+        undoHistory.length = 0;
+        trackedDartsInVisit = 0;
         const state = get();
         const events: GameDomainEvent[] = [
           {
@@ -443,6 +774,13 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
         }
         const player = state.players.find((p) => p.id === state.activePlayerId);
         if (!player) throw new Error("Active player not found");
+
+        const undoEntry: GameUndoEntry = {
+          snapshot: snapshotGameState(state, trackedDartsInVisit),
+          playerId: player.id,
+          lastScore: 0,
+          scope: "dart",
+        };
 
         const engine = createX01Engine(state.gameSettings);
         const {
@@ -471,6 +809,12 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
           isDoubleAttempt,
           isMissedDouble,
         });
+
+        undoEntry.lastScore = throwResult.validatedScore;
+        undoHistory.push(undoEntry);
+        if (undoHistory.length > MAX_UNDO_ACTIONS) undoHistory.shift();
+        trackedDartsInVisit += 1;
+        if (throwResult.isLegWin) trackedDartsInVisit = 0;
 
         set((state) => {
           const p = state.players.find((x) => x.id === state.activePlayerId);
@@ -574,6 +918,14 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
           validatedScore: outcome.validatedScore,
           isBust: outcome.isBust,
         };
+        const undoEntry: GameUndoEntry = {
+          snapshot: snapshotGameState(state, trackedDartsInVisit),
+          playerId: player.id,
+          lastScore: outcome.validatedScore,
+          scope: "visit",
+          wasAggregate: true,
+          aggregate,
+        };
         const events: GameDomainEvent[] = [
           {
             type: "visitTotalEntered",
@@ -602,6 +954,9 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
             score: 180,
           });
         }
+
+        undoHistory.push(undoEntry);
+        if (undoHistory.length > MAX_UNDO_ACTIONS) undoHistory.shift();
 
         set((draft) => {
           const activePlayer = draft.players.find(
@@ -703,79 +1058,69 @@ export const createGameStore = (initState: GameStoreState = initialState) => {
       },
 
       handleUndoThrow() {
-        const state = get();
-        const player = state.players.find((p) => p.id === state.activePlayerId);
-        const aggregate = state.currentVisitAggregate;
-        if (aggregate && player) {
-          set((draft) => {
-            const activePlayer = draft.players.find(
-              (candidate) => candidate.id === draft.activePlayerId,
-            );
-            if (!activePlayer) return;
-            activePlayer.score += aggregate.validatedScore;
-            activePlayer.totalScore -= aggregate.validatedScore;
-            activePlayer.dartsThrown -= aggregate.dartCount;
-            draft.currentVisitAggregate = null;
-          });
-          emitGameEvent({
-            type: "visitTotalUndone",
-            playerId: player.id,
-            enteredScore: aggregate.enteredScore,
-            dartsInVisit: aggregate.dartCount,
-          });
+        const entry = undoHistory.pop();
+        if (!entry) {
           return {
-            success: true,
-            lastScore: aggregate.validatedScore,
+            success: false,
+            lastScore: 0,
             newVisitTotal: 0,
-            wasAggregate: true,
+            scope: null,
           };
         }
-        if (
-          !player ||
-          state.currentVisitScores.length === 0 ||
-          state.legWinner !== null ||
-          state.matchWinner !== null
-        ) {
-          return { success: false, lastScore: 0, newVisitTotal: 0 };
-        }
 
-        const lastScore = state.currentVisitScores.at(-1)!;
-        const lastDart = state.currentVisitDarts.at(-1);
-        const isUndoingBust = lastDart?.isBust === true;
-        const currentLegIndex = state.currentLeg - 1;
-        const prevTotal = state.currentVisitScores
-          .slice(0, -1)
-          .reduce((sum, s) => sum + s, 0);
+        trackedDartsInVisit = entry.snapshot.trackedDartsInVisit;
 
         set((state) => {
-          const p = state.players.find((x) => x.id === state.activePlayerId);
-          if (!p) return;
-
-          if (isUndoingBust) {
-            p.score -= prevTotal;
-            p.totalScore += prevTotal;
-          } else {
-            p.score += lastScore;
-            p.totalScore -= lastScore;
-          }
-          p.dartsThrown -= 1;
-
-          p.scoreHistory[currentLegIndex]?.pop();
-          state.currentVisitScores.pop();
-          state.currentVisitDarts.pop();
+          state.gamePhase = entry.snapshot.gamePhase;
+          state.players = entry.snapshot.players;
+          state.matchId = entry.snapshot.matchId;
+          state.activePlayerId = entry.snapshot.activePlayerId;
+          state.gameSettings = entry.snapshot.gameSettings;
+          state.currentLeg = entry.snapshot.currentLeg;
+          state.currentVisitScores = entry.snapshot.currentVisitScores;
+          state.currentVisitDarts = entry.snapshot.currentVisitDarts;
+          state.currentVisitAggregate = entry.snapshot.currentVisitAggregate;
+          state.historyLegs = entry.snapshot.historyLegs;
+          state.legWinner = entry.snapshot.legWinner;
+          state.matchWinner = entry.snapshot.matchWinner;
+          state.matchStartTime = entry.snapshot.matchStartTime;
+          state.visitStartTime = entry.snapshot.visitStartTime;
+          state.matchPausedAt = entry.snapshot.matchPausedAt;
         });
 
-        emitGameEvent({
-          type: "dartUndone",
-          playerId: player.id,
-          lastScore,
-          newVisitTotal: prevTotal,
-        });
+        const restoredState = get();
+        const newVisitTotal = getCurrentVisitStats(restoredState).currentVisitScore;
+        if (entry.wasAggregate) {
+          const aggregate = entry.aggregate;
+          emitGameEvent({
+            type: "visitTotalUndone",
+            playerId: entry.playerId,
+            enteredScore: aggregate?.enteredScore ?? entry.lastScore,
+            dartsInVisit: aggregate?.dartCount ?? 0,
+          });
+        } else {
+          emitGameEvent({
+            type: "dartUndone",
+            playerId: entry.playerId,
+            lastScore: entry.lastScore,
+            newVisitTotal,
+          });
+        }
 
-        return { success: true, lastScore, newVisitTotal: prevTotal };
+        return {
+          success: true,
+          lastScore: entry.lastScore,
+          newVisitTotal,
+          scope: entry.scope,
+          ...(entry.wasAggregate ? { wasAggregate: true } : {}),
+        };
       },
 
       // Selectors
+      canUndo() {
+        return undoHistory.length > 0;
+      },
+
       getDartsInVisit() {
         const state = get();
         return getCurrentVisitStats(state).dartsInVisit;

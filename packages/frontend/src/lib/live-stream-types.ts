@@ -4,6 +4,7 @@ export {
   type ScoreModifier,
   liveStreamPlayerSchema,
   liveStreamGameMetadataSchema,
+  type LiveStreamGameSettings,
   type LiveStreamGameMetadata,
   scoreEventSchema,
   undoEventSchema,

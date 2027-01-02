@@ -133,14 +133,8 @@ export function useGameEventEffects() {
       }
 
       if (event.type === "dartUndone") {
-        if (isLiveStreamConnected) {
-          sendEvent({
-            type: "undo",
-            playerId: event.playerId,
-            lastScore: event.lastScore,
-            newVisitTotal: event.newVisitTotal,
-          });
-        }
+        // A one-dart event cannot describe a visit, leg, or match rollback.
+        // The store change is synchronized as an authoritative gameUpdate.
         return;
       }
 

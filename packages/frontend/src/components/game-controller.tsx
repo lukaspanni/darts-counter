@@ -7,7 +7,7 @@ import { GameOver } from "@/components/game-over";
 import { useGameEventEffects } from "@/lib/hooks/use-game-event-effects";
 import { useGameHistory } from "@/lib/hooks/use-game-history";
 import { usePendingGame } from "@/lib/hooks/use-pending-game";
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useGameStore } from "@/lib/store-provider";
 
 export function GameController() {
@@ -28,11 +28,12 @@ export function GameController() {
     matchStartTime,
     matchPausedAt,
     resetGame,
+    handleUndoThrow,
   } = useGameStore((state) => state);
 
-  const { gameHistory, addGame } = useGameHistory();
+  const { gameHistory, addGame, removeGame } = useGameHistory();
   const { savePendingGame, clearPendingGame } = usePendingGame();
-  const [isInitialRender, setIsInitialRender] = useState(true);
+  const recordedMatchId = useRef<string | null>(null);
 
   useEffect(() => {
     if (gamePhase !== "playing") {
@@ -71,8 +72,13 @@ export function GameController() {
   ]);
 
   useEffect(() => {
-    if (isInitialRender && gamePhase === "gameOver" && matchWinner !== null) {
-      setIsInitialRender(false);
+    if (
+      gamePhase === "gameOver" &&
+      matchWinner !== null &&
+      matchId !== null &&
+      recordedMatchId.current !== matchId
+    ) {
+      recordedMatchId.current = matchId;
       clearPendingGame();
 
       const winnerPlayer = players.find((p) => p.id === matchWinner);
@@ -80,7 +86,7 @@ export function GameController() {
         ? (matchPausedAt ?? Date.now()) - matchStartTime
         : undefined;
       const newGameHistory = {
-        id: matchId ?? crypto.randomUUID(),
+        id: matchId,
         date: new Date().toISOString(),
         players: players.map((p) => ({
           id: p.id,
@@ -108,8 +114,14 @@ export function GameController() {
     currentLeg,
     historyLegs,
     addGame,
-    isInitialRender,
   ]);
+
+  const undoWinningDart = () => {
+    const result = handleUndoThrow();
+    if (!result.success) return;
+    if (matchId) removeGame(matchId);
+    recordedMatchId.current = null;
+  };
 
   // Render the appropriate component based on game phase
   switch (gamePhase) {
@@ -131,6 +143,7 @@ export function GameController() {
               historyLegs={historyLegs}
               gameHistory={gameHistory}
               onNewGame={resetGame}
+              onUndoWin={undoWinningDart}
             />
           );
         }

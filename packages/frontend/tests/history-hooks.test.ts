@@ -36,8 +36,11 @@ async function setupHookModule<T>(
     },
   }));
 
-  const loadFromLocalStorage = vi.fn().mockReturnValue(storageResult);
-  const saveToLocalStorage = vi.fn();
+  let currentStorageResult = storageResult;
+  const loadFromLocalStorage = vi.fn(() => currentStorageResult);
+  const saveToLocalStorage = vi.fn((_key: string, data: unknown) => {
+    currentStorageResult = { ok: true, result: data };
+  });
 
   vi.doMock("@/lib/local-storage", () => ({
     loadFromLocalStorage,
@@ -146,6 +149,32 @@ describe("history hooks", () => {
     expect(saveToLocalStorage).toHaveBeenLastCalledWith("game-history-v2", [
       olderGame,
       latestGame,
+    ]);
+  });
+
+  test("removes and re-records the same match after undo and re-win", async () => {
+    const match = createGame(
+      "550e8400-e29b-41d4-a716-446655440021",
+      "2026-04-08T12:00:00.000Z",
+    );
+    const { render, saveToLocalStorage } = await setupHookModule<{
+      gameHistory: GameHistory[];
+      addGame: (game: GameHistory) => void;
+      removeGame: (id: string) => void;
+    }>("../src/lib/hooks/use-game-history", { ok: true, result: [] });
+
+    render();
+    render().addGame(match);
+    expect(render().gameHistory.map((game) => game.id)).toEqual([match.id]);
+
+    render().removeGame(match.id);
+    expect(render().gameHistory).toEqual([]);
+
+    render().addGame(match);
+    const afterReWin = render();
+    expect(afterReWin.gameHistory).toEqual([match]);
+    expect(saveToLocalStorage).toHaveBeenLastCalledWith("game-history-v2", [
+      match,
     ]);
   });
 

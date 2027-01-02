@@ -97,6 +97,7 @@ vi.mock("@/lib/store-provider", () => ({
       currentLeg: 1,
       legWinner: null,
       matchWinner: null,
+      canUndo: () => false,
       getDartsInVisit: () => 0,
       getCurrentVisitScore: () => 0,
       getIsBust: () => false,

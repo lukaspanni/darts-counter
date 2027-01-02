@@ -183,6 +183,31 @@ describe("Visit tracking during gameplay", () => {
     expect(store.getState().getDartsInVisit()).toBe(0);
   });
 
+  test("undoes a completed aggregate visit across the player switch", () => {
+    const store = startGame({
+      settings: { startingScore: 501 },
+      players: ["Alice", "Bob"],
+    });
+
+    store.getState().handleVisitTotal(100, 2);
+    store.getState().finishVisit();
+    expect(store.getState().activePlayerId).toBe(2);
+
+    const undo = store.getState().handleUndoThrow();
+    expect(undo).toMatchObject({
+      success: true,
+      scope: "visit",
+      wasAggregate: true,
+    });
+    expect(store.getState().activePlayerId).toBe(1);
+    expect(store.getState().players[0]).toMatchObject({
+      score: 501,
+      totalScore: 0,
+      dartsThrown: 0,
+    });
+    expect(store.getState().historyLegs[0]!.visits).toEqual([]);
+  });
+
   test("aggregate double-out requires the caller to confirm a successful double", () => {
     const failedCheckout = startGame({ settings: { startingScore: 40 } });
     const bust = failedCheckout.getState().handleVisitTotal(40, 2, false);
@@ -193,7 +218,13 @@ describe("Visit tracking during gameplay", () => {
     });
     expect(failedCheckout.getState().players[0]!.score).toBe(40);
 
-    const successfulCheckout = startGame({ settings: { startingScore: 40 } });
+    const successfulCheckout = startGame({
+      settings: {
+        startingScore: 40,
+        gameMode: "firstTo",
+        targetLegs: 1,
+      },
+    });
     const checkout = successfulCheckout
       .getState()
       .handleVisitTotal(40, 1, true);
@@ -201,6 +232,7 @@ describe("Visit tracking during gameplay", () => {
       accepted: true,
       isBust: false,
       isLegWin: true,
+      isMatchWin: true,
     });
     expect(successfulCheckout.getState().players[0]!.score).toBe(0);
     expect(
@@ -211,6 +243,26 @@ describe("Visit tracking during gameplay", () => {
       dartCount: 1,
       totalScore: 40,
     });
+
+    const undo = successfulCheckout.getState().handleUndoThrow();
+    expect(undo).toMatchObject({
+      success: true,
+      scope: "visit",
+      wasAggregate: true,
+    });
+    expect(successfulCheckout.getState()).toMatchObject({
+      gamePhase: "playing",
+      legWinner: null,
+      matchWinner: null,
+      currentVisitAggregate: null,
+    });
+    expect(successfulCheckout.getState().players[0]).toMatchObject({
+      score: 40,
+      legsWon: 0,
+      totalScore: 0,
+      dartsThrown: 0,
+    });
+    expect(successfulCheckout.getState().historyLegs[0]!.visits).toEqual([]);
   });
 
   test("does not allow mixing aggregate and individual entries in one visit", () => {
@@ -255,6 +307,53 @@ describe("Visit tracking during gameplay", () => {
       totalScore: 100,
       dartsThrown: 2,
     });
+
+    expect(restored.getState().canUndo()).toBe(true);
+    const undo = restored.getState().handleUndoThrow();
+    expect(undo).toMatchObject({ success: true, wasAggregate: true });
+    expect(restored.getState().currentVisitAggregate).toBeNull();
+    expect(restored.getState().players[0]).toMatchObject({
+      score: 501,
+      totalScore: 0,
+      dartsThrown: 0,
+    });
+  });
+
+  test("restores and undoes an aggregate bust from a pending snapshot", () => {
+    const source = startGame({ settings: { startingScore: 50 } });
+    source.getState().handleVisitTotal(60, 1);
+    const sourceState = source.getState();
+    const restored = createGameStore();
+
+    restored.getState().restorePendingGame({
+      matchId: sourceState.matchId!,
+      date: new Date().toISOString(),
+      players: sourceState.players,
+      activePlayerId: sourceState.activePlayerId,
+      gameSettings: sourceState.gameSettings,
+      currentLeg: sourceState.currentLeg,
+      currentVisitScores: sourceState.currentVisitScores,
+      currentVisitDarts: sourceState.currentVisitDarts,
+      currentVisitAggregate: sourceState.currentVisitAggregate,
+      historyLegs: sourceState.historyLegs,
+    });
+
+    expect(restored.getState().getIsBust()).toBe(true);
+    expect(restored.getState().canUndo()).toBe(true);
+    expect(restored.getState().players[0]).toMatchObject({
+      score: 50,
+      totalScore: 0,
+      dartsThrown: 1,
+    });
+
+    const undo = restored.getState().handleUndoThrow();
+    expect(undo).toMatchObject({ success: true, wasAggregate: true });
+    expect(restored.getState().players[0]).toMatchObject({
+      score: 50,
+      totalScore: 0,
+      dartsThrown: 0,
+    });
+    expect(restored.getState().getDartsInVisit()).toBe(0);
   });
 
   test("recovers a partial visit after many mixed-entry visits in the same leg", () => {
