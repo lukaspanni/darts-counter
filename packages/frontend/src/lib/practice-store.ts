@@ -21,8 +21,7 @@ import {
 } from "@/lib/core/cricket";
 import { saveToLocalStorage, loadFromLocalStorage } from "@/lib/local-storage";
 import { practiceHistorySchema, type PracticeHistory } from "@/lib/schemas";
-
-const PRACTICE_HISTORY_KEY = "practice-history-v1";
+import { PRACTICE_HISTORY_STORAGE_KEY } from "./storage-keys";
 
 type PracticePhase = "setup" | "playing" | "sessionComplete";
 
@@ -194,11 +193,11 @@ export const createPracticeStore = () =>
 
         // Save to local storage
         const { ok, result: existing } = loadFromLocalStorage(
-          PRACTICE_HISTORY_KEY,
+          PRACTICE_HISTORY_STORAGE_KEY,
           practiceHistorySchema,
         );
         const history: PracticeHistory = ok ? existing : [];
-        saveToLocalStorage(PRACTICE_HISTORY_KEY, [...history, session]);
+        saveToLocalStorage(PRACTICE_HISTORY_STORAGE_KEY, [...history, session]);
 
         set((state) => {
           state.phase = "sessionComplete";
