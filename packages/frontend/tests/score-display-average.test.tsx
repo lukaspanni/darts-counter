@@ -64,6 +64,16 @@ describe("ScoreDisplay average", () => {
     expect(html).toContain("180.00");
   });
 
+  it("uses the aggregate visit's actual dart count in the live average", () => {
+    const store = startGame({ settings: { startingScore: 501 } });
+    const result = store.getState().handleVisitTotal(100, 2);
+    expect(result.accepted).toBe(true);
+
+    const player = store.getState().players[0]!;
+    expect(player).toMatchObject({ totalScore: 100, dartsThrown: 2 });
+    expect(renderAverage(player)).toContain("150.00");
+  });
+
   it("includes all darts thrown, including a bust dart, in the average denominator", () => {
     const store = startGame({ settings: { startingScore: 200 } });
     const state = store.getState();
