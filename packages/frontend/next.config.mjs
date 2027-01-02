@@ -32,6 +32,14 @@ const nextConfig = {
       },
     ];
   },
+  async headers() {
+    return [
+      {
+        source: "/",
+        headers: [{ key: "X-Darts-Offline-Shell", value: "public" }],
+      },
+    ];
+  },
   skipTrailingSlashRedirect: true,
 };
 
