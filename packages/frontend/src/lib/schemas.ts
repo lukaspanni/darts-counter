@@ -12,7 +12,8 @@ export const playerSchema = z.object({
   legsWon: z.number(),
   dartsThrown: z.number(),
   totalScore: z.number(),
-  // Individual dart scores per leg; aggregate visits intentionally add none.
+  // Each inner array holds individual dart scores for a leg, not a visit.
+  // Aggregate visits add no fabricated darts; a leg can exceed three darts.
   scoreHistory: z.array(z.array(z.number())),
 });
 
