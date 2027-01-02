@@ -7,12 +7,7 @@ import { Input } from "@/components/ui/input";
 import { LiveStreamControl } from "@/components/live-stream-control";
 import { Button } from "@/components/ui/button";
 import { RotateCcw, Check } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -86,6 +81,7 @@ export function GamePlay() {
   const legWinner = useGameStore((state) => state.legWinner);
   const matchWinner = useGameStore((state) => state.matchWinner);
   const gamePhase = useGameStore((state) => state.gamePhase);
+  const canUndo = useGameStore((state) => state.canUndo());
   const matchStartTime = useGameStore((state) => state.matchStartTime);
   const visitStartTime = useGameStore((state) => state.visitStartTime);
   const matchPausedAt = useGameStore((state) => state.matchPausedAt);
@@ -133,8 +129,7 @@ export function GamePlay() {
     gameSettings.outMode === "double" &&
     totalInput !== "" &&
     Number(totalInput) === activePlayer?.score;
-  const disableUndo =
-    dartsInVisit === 0 || legWinner !== null || matchWinner !== null;
+  const disableUndo = !canUndo;
   const showEnhancedView = settings.enhancedView;
 
   useEffect(() => {
@@ -446,6 +441,7 @@ export function GamePlay() {
 
     if (result.success) {
       setShow180(false);
+      setShowLegWonModal(false);
       if (result.wasAggregate) {
         setTotalEntryError(null);
       }
@@ -573,6 +569,13 @@ export function GamePlay() {
           </div>
 
           <DialogFooter className="sm:justify-center">
+            <Button
+              variant="outline"
+              onClick={handleUndo}
+              disabled={disableUndo}
+            >
+              <RotateCcw className="mr-2 h-4 w-4" /> Undo Checkout
+            </Button>
             <Button onClick={handleLegComplete}>Next Leg</Button>
           </DialogFooter>
         </DialogContent>
