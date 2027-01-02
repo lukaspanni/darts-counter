@@ -3,7 +3,10 @@ import type { GameHistory, VisitHistory } from "./schemas";
 const DARTS_PER_VISIT = 3;
 
 export function sumVisitDarts(visits: VisitHistory[]): number {
-  return visits.reduce((sum, visit) => sum + visit.darts.length, 0);
+  return visits.reduce(
+    (sum, visit) => sum + (visit.dartCount ?? visit.darts.length),
+    0,
+  );
 }
 
 export function getLegWinnerName(

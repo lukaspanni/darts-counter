@@ -1,4 +1,4 @@
-import type { ScoreModifier } from "@/lib/schemas";
+import type { ScoreModifier } from "./schemas";
 
 export type DartThrownEvent = {
   type: "dartThrown";
@@ -71,9 +71,31 @@ export type DartUndoneEvent = {
   newVisitTotal: number;
 };
 
+export type VisitTotalEnteredEvent = {
+  type: "visitTotalEntered";
+  playerId: number;
+  playerName: string;
+  legNumber: number;
+  enteredScore: number;
+  validatedScore: number;
+  dartsInVisit: number;
+  newScore: number;
+  isBust: boolean;
+  isLegWin: boolean;
+};
+
+export type VisitTotalUndoneEvent = {
+  type: "visitTotalUndone";
+  playerId: number;
+  enteredScore: number;
+  dartsInVisit: number;
+};
+
 export type GameDomainEvent =
   | DartThrownEvent
   | DartUndoneEvent
+  | VisitTotalEnteredEvent
+  | VisitTotalUndoneEvent
   | VisitCompletedEvent
   | VisitMaxScoredEvent
   | LegWonEvent

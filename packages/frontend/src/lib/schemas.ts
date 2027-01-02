@@ -12,7 +12,8 @@ export const playerSchema = z.object({
   legsWon: z.number(),
   dartsThrown: z.number(),
   totalScore: z.number(),
-  scoreHistory: z.array(z.array(z.number()).max(3)),
+  // Individual dart scores per leg; aggregate visits intentionally add none.
+  scoreHistory: z.array(z.array(z.number())),
 });
 
 export type Player = z.infer<typeof playerSchema>;
@@ -76,17 +77,64 @@ export const visitDartSchema = z.object({
   isMissedDouble: z.boolean(),
 });
 
-export const visitHistorySchema = z.object({
-  playerId: z.number(),
-  playerName: z.string(),
-  legNumber: z.number(),
-  darts: z.array(visitDartSchema).max(3),
-  totalScore: z.number(),
-  startedScore: z.number(),
-  endedScore: z.number(),
-  timestamp: z.string(),
-  visitDurationMs: z.number().optional(),
-});
+export const visitHistorySchema = z
+  .object({
+    playerId: z.number(),
+    playerName: z.string(),
+    legNumber: z.number(),
+    darts: z.array(visitDartSchema).max(3),
+    // Aggregate visits deliberately keep no fabricated dart-level records.
+    entryMode: z.enum(["darts", "aggregate"]).optional(),
+    dartCount: z.number().int().min(1).max(3).optional(),
+    aggregateScore: z.number().int().min(0).max(180).optional(),
+    isBust: z.boolean().optional(),
+    totalScore: z.number(),
+    startedScore: z.number(),
+    endedScore: z.number(),
+    timestamp: z.string(),
+    visitDurationMs: z.number().optional(),
+  })
+  .superRefine((visit, context) => {
+    if (visit.entryMode !== "aggregate") return;
+    if (visit.darts.length !== 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["darts"],
+        message: "Aggregate visits cannot contain fabricated dart entries",
+      });
+    }
+    if (visit.dartCount === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["dartCount"],
+        message: "Aggregate visits require an explicit dart count",
+      });
+    }
+    if (visit.aggregateScore === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["aggregateScore"],
+        message: "Aggregate visits require the entered total",
+      });
+    }
+    if (visit.isBust === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["isBust"],
+        message: "Aggregate visits require a bust result",
+      });
+    }
+    if (
+      (visit.isBust && visit.totalScore !== 0) ||
+      (visit.isBust === false && visit.totalScore !== visit.aggregateScore)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["totalScore"],
+        message: "Aggregate visit result does not match its bust state",
+      });
+    }
+  });
 
 export const legHistorySchema = z.object({
   legNumber: z.number(),
@@ -103,6 +151,15 @@ export const pendingGameSnapshotSchema = z.object({
   currentLeg: z.number(),
   currentVisitScores: z.array(z.number()),
   currentVisitDarts: z.array(visitDartSchema),
+  currentVisitAggregate: z
+    .object({
+      enteredScore: z.number().int().min(0).max(180),
+      dartCount: z.number().int().min(1).max(3),
+      validatedScore: z.number().int().min(0).max(180),
+      isBust: z.boolean(),
+    })
+    .nullable()
+    .optional(),
   historyLegs: z.array(legHistorySchema),
 });
 
@@ -128,6 +185,9 @@ export const gameHistorySchema = z.array(
 export type GameHistory = z.infer<typeof gameHistorySchema>[number];
 export type VisitDart = z.infer<typeof visitDartSchema>;
 export type VisitHistory = z.infer<typeof visitHistorySchema>;
+export type CurrentVisitAggregate = NonNullable<
+  PendingGameSnapshot["currentVisitAggregate"]
+>;
 export type LegHistory = z.infer<typeof legHistorySchema>;
 export type PendingGame = z.infer<typeof pendingGameSchema>;
 export type PendingGameSnapshot = z.infer<typeof pendingGameSnapshotSchema>;
