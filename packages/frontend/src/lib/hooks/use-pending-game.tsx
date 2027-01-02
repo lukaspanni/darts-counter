@@ -30,6 +30,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
+import { LOCAL_DATA_UPDATED_EVENT } from "@/lib/storage-keys";
 
 export type PendingGameStorageStatus =
   "loading" | "empty" | "valid" | "unreadable" | "unavailable";
@@ -261,7 +262,11 @@ export function PendingGameProvider({ children }: PropsWithChildren) {
       }
     };
     window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
+    window.addEventListener(LOCAL_DATA_UPDATED_EVENT, syncFromStorage);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(LOCAL_DATA_UPDATED_EVENT, syncFromStorage);
+    };
   }, [syncFromStorage]);
 
   const claimPendingGame = useCallback(

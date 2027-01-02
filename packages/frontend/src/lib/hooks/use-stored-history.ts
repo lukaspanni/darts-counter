@@ -1,5 +1,6 @@
 import { loadFromLocalStorage, saveToLocalStorage } from "@/lib/local-storage";
-import { useEffect, useState } from "react";
+import { LOCAL_DATA_UPDATED_EVENT } from "../storage-keys";
+import { useCallback, useEffect, useState } from "react";
 import type { z } from "zod";
 
 type DatedItem = {
@@ -12,33 +13,58 @@ export function useStoredHistory<TItem extends DatedItem>(
 ) {
   const [history, setHistory] = useState<TItem[]>([]);
 
-  const updateHistory = (nextHistory: TItem[]) => {
+  const readLatestHistory = useCallback((): TItem[] | null => {
+    if (typeof window === "undefined") {
+      const { ok, result } = loadFromLocalStorage(storageKey, schema);
+      return ok ? result : null;
+    }
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw === null) return [];
+      const parsed = schema.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }, [schema, storageKey]);
+
+  const updateHistory = (update: (current: TItem[]) => TItem[]) => {
+    const current = readLatestHistory();
+    if (current === null) return;
+    const nextHistory = update(current);
     setHistory(nextHistory);
     saveToLocalStorage(storageKey, nextHistory);
   };
 
-  useEffect(() => {
-    const { ok, result } = loadFromLocalStorage(storageKey, schema);
-    if (!ok) {
-      setHistory([]);
-      saveToLocalStorage(storageKey, []);
-      return;
-    }
+  const syncHistory = useCallback(() => {
+    const latest = readLatestHistory();
+    if (latest !== null) setHistory(latest);
+  }, [readLatestHistory]);
 
-    setHistory(result);
-  }, [storageKey, schema]);
+  useEffect(() => {
+    syncHistory();
+    if (typeof window === "undefined") return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null) syncHistory();
+    };
+    window.addEventListener(LOCAL_DATA_UPDATED_EVENT, syncHistory);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(LOCAL_DATA_UPDATED_EVENT, syncHistory);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [storageKey, syncHistory]);
 
   const addItem = (item: TItem) => {
-    updateHistory([...history, item]);
+    updateHistory((current) => [...current, item]);
   };
 
   const removeItem = (predicate: (item: TItem) => boolean) => {
-    updateHistory(history.filter((item) => !predicate(item)));
+    updateHistory((current) => current.filter((item) => !predicate(item)));
   };
 
   const sortedHistory = [...history].sort(
-    (a, b) =>
-      new Date(b.date).getTime() - new Date(a.date).getTime(),
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
   );
 
   return {

@@ -4,6 +4,7 @@ import {
   pendingGameSchema,
   pendingGameSnapshotSchema,
   type PendingGame,
+  type PendingGameRecord,
   type PendingGameRecovery,
   type PendingGameSnapshot,
 } from "./schemas";
@@ -24,6 +25,19 @@ export type PendingGameVersion = {
   revision: number;
   epoch: string | null;
 };
+
+export function createPendingGameRecordForImport(
+  snapshot: PendingGameSnapshot | null,
+  currentVersion: PendingGameVersion,
+): PendingGameRecord {
+  const version = {
+    revision: currentVersion.revision + 1,
+    epoch: crypto.randomUUID(),
+  };
+  return snapshot === null
+    ? { status: "empty", ...version }
+    : { status: "pending", snapshot, ...version };
+}
 
 export type PendingGameClearExpectation =
   | {

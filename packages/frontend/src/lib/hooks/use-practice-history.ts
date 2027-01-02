@@ -1,11 +1,10 @@
 import { type PracticeSession, practiceHistorySchema } from "@/lib/schemas";
 import { useStoredHistory } from "@/lib/hooks/use-stored-history";
-
-const STORAGE_KEY = "practice-history-v1";
+import { PRACTICE_HISTORY_STORAGE_KEY } from "../storage-keys";
 
 export function usePracticeHistory() {
   const { history, addItem, removeItem } = useStoredHistory<PracticeSession>(
-    STORAGE_KEY,
+    PRACTICE_HISTORY_STORAGE_KEY,
     practiceHistorySchema,
   );
 

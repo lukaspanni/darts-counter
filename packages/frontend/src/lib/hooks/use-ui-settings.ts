@@ -1,8 +1,11 @@
 import { type UiSettings, uiSettingsSchema } from "@/lib/schemas";
 import { loadFromLocalStorage, saveToLocalStorage } from "@/lib/local-storage";
+import {
+  LOCAL_DATA_UPDATED_EVENT,
+  UI_SETTINGS_STORAGE_KEY,
+} from "@/lib/storage-keys";
 import { useEffect, useState } from "react";
 
-const STORAGE_KEY = "ui-settings";
 const SETTINGS_UPDATED_EVENT = "ui-settings-updated";
 const LARGE_SCREEN_QUERY = "(min-width: 1024px)";
 
@@ -27,14 +30,24 @@ export function useUiSettings() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const syncSettings = () => {
+      let rawSettings: string | null;
+      try {
+        rawSettings = window.localStorage.getItem(UI_SETTINGS_STORAGE_KEY);
+      } catch {
+        return;
+      }
+      if (rawSettings === null) {
+        saveToLocalStorage(UI_SETTINGS_STORAGE_KEY, defaultSettings);
+        setSettings(defaultSettings);
+        return;
+      }
       const { ok, result } = loadFromLocalStorage(
-        STORAGE_KEY,
+        UI_SETTINGS_STORAGE_KEY,
         uiSettingsSchema,
       );
       if (ok) {
         setSettings(result);
       } else {
-        saveToLocalStorage(STORAGE_KEY, defaultSettings);
         setSettings(defaultSettings);
       }
     };
@@ -44,17 +57,19 @@ export function useUiSettings() {
     const handleUpdate = () => syncSettings();
     window.addEventListener("storage", handleUpdate);
     window.addEventListener(SETTINGS_UPDATED_EVENT, handleUpdate);
+    window.addEventListener(LOCAL_DATA_UPDATED_EVENT, handleUpdate);
 
     return () => {
       window.removeEventListener("storage", handleUpdate);
       window.removeEventListener(SETTINGS_UPDATED_EVENT, handleUpdate);
+      window.removeEventListener(LOCAL_DATA_UPDATED_EVENT, handleUpdate);
     };
   }, []);
 
   const updateSettings = (updates: Partial<UiSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...updates };
-      saveToLocalStorage(STORAGE_KEY, next);
+      saveToLocalStorage(UI_SETTINGS_STORAGE_KEY, next);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event(SETTINGS_UPDATED_EVENT));
       }
