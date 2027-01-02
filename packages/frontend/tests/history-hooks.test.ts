@@ -4,6 +4,9 @@ import type { GameHistory, PracticeSession } from "../src/lib/schemas";
 type HookModule<T> = {
   render: () => T;
   saveToLocalStorage: ReturnType<typeof vi.fn>;
+  setStoredValue: (value: string) => void;
+  getStoredValue: () => string;
+  dispatchStorageEvent: (key: string) => void;
 };
 
 async function setupHookModule<T>(
@@ -14,6 +17,31 @@ async function setupHookModule<T>(
 
   let stateSlots: unknown[] = [];
   let hookIndex = 0;
+  let storedValue =
+    (storageResult as { ok?: boolean; result?: unknown }).ok === true
+      ? JSON.stringify((storageResult as { result: unknown }).result)
+      : "{invalid local history";
+  const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
+
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: () => storedValue,
+    },
+    addEventListener: (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      const current = listeners.get(type) ?? new Set();
+      current.add(listener);
+      listeners.set(type, current);
+    },
+    removeEventListener: (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      listeners.get(type)?.delete(listener);
+    },
+  } as unknown as Window);
 
   vi.doMock("react", () => ({
     useState: (initialValue: unknown) => {
@@ -25,7 +53,9 @@ async function setupHookModule<T>(
       const setState = (nextValue: unknown) => {
         stateSlots[currentIndex] =
           typeof nextValue === "function"
-            ? (nextValue as (current: unknown) => unknown)(stateSlots[currentIndex])
+            ? (nextValue as (current: unknown) => unknown)(
+                stateSlots[currentIndex],
+              )
             : nextValue;
       };
 
@@ -34,12 +64,15 @@ async function setupHookModule<T>(
     useEffect: (effect: () => void) => {
       effect();
     },
+    useCallback: (callback: (...args: unknown[]) => unknown) => callback,
   }));
 
   let currentStorageResult = storageResult;
   const loadFromLocalStorage = vi.fn(() => currentStorageResult);
-  const saveToLocalStorage = vi.fn((_key: string, data: unknown) => {
-    currentStorageResult = { ok: true, result: data };
+  const saveToLocalStorage = vi.fn((_key: string, value: unknown) => {
+    storedValue = JSON.stringify(value);
+    currentStorageResult = { ok: true, result: value };
+    return { ok: true, result: true };
   });
 
   vi.doMock("@/lib/local-storage", () => ({
@@ -48,8 +81,9 @@ async function setupHookModule<T>(
   }));
 
   vi.doMock("@/lib/schemas", async () => import("../src/lib/schemas"));
-  vi.doMock("@/lib/hooks/use-stored-history", async () =>
-    import("../src/lib/hooks/use-stored-history")
+  vi.doMock(
+    "@/lib/hooks/use-stored-history",
+    async () => import("../src/lib/hooks/use-stored-history"),
   );
 
   const imported = (await import(modulePath)) as Record<string, () => T>;
@@ -61,6 +95,19 @@ async function setupHookModule<T>(
       return imported[hookName]!();
     },
     saveToLocalStorage,
+    setStoredValue: (value) => {
+      storedValue = value;
+    },
+    getStoredValue: () => storedValue,
+    dispatchStorageEvent: (key) => {
+      for (const listener of listeners.get("storage") ?? []) {
+        if (typeof listener === "function") {
+          listener({ key } as StorageEvent);
+        } else {
+          listener.handleEvent({ key } as StorageEvent);
+        }
+      }
+    },
   };
 }
 
@@ -104,6 +151,7 @@ function createPracticeSession(id: string, date: string): PracticeSession {
 afterEach(() => {
   vi.resetModules();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("history hooks", () => {
@@ -178,19 +226,56 @@ describe("history hooks", () => {
     ]);
   });
 
-  test("useGameHistory resets invalid storage through the shared hook", async () => {
-    const { render, saveToLocalStorage } = await setupHookModule<{
-      gameHistory: GameHistory[];
-    }>("../src/lib/hooks/use-game-history", {
-      ok: false,
-      error: new Error("Invalid history"),
-    });
+  test("useGameHistory preserves invalid raw history instead of clearing it", async () => {
+    const { render, saveToLocalStorage, getStoredValue } =
+      await setupHookModule<{
+        gameHistory: GameHistory[];
+      }>("../src/lib/hooks/use-game-history", {
+        ok: false,
+        error: new Error("Invalid history"),
+      });
 
     render();
     const hook = render();
 
     expect(hook.gameHistory).toEqual([]);
-    expect(saveToLocalStorage).toHaveBeenCalledWith("game-history-v2", []);
+    expect(saveToLocalStorage).not.toHaveBeenCalled();
+    expect(getStoredValue()).toBe("{invalid local history");
+  });
+
+  test("history updates from another tab survive the next local append", async () => {
+    const initialGame = createGame(
+      "550e8400-e29b-41d4-a716-446655440021",
+      "2026-04-06T12:00:00.000Z",
+    );
+    const importedGame = createGame(
+      "550e8400-e29b-41d4-a716-446655440022",
+      "2026-04-07T12:00:00.000Z",
+    );
+    const { render, saveToLocalStorage, setStoredValue, dispatchStorageEvent } =
+      await setupHookModule<{
+        gameHistory: GameHistory[];
+        addGame: (game: GameHistory) => void;
+      }>("../src/lib/hooks/use-game-history", {
+        ok: true,
+        result: [initialGame],
+      });
+
+    const hook = render();
+    setStoredValue(JSON.stringify([initialGame, importedGame]));
+    dispatchStorageEvent("game-history-v2");
+    render();
+
+    const nextGame = createGame(
+      "550e8400-e29b-41d4-a716-446655440023",
+      "2026-04-08T12:00:00.000Z",
+    );
+    hook.addGame(nextGame);
+    expect(saveToLocalStorage).toHaveBeenLastCalledWith("game-history-v2", [
+      initialGame,
+      importedGame,
+      nextGame,
+    ]);
   });
 
   test("usePracticeHistory sorts loaded history and updates storage through the shared hook", async () => {
@@ -224,16 +309,17 @@ describe("history hooks", () => {
       "2026-04-08T12:00:00.000Z",
     );
     hook.addSession(latestSession);
-    expect(saveToLocalStorage).toHaveBeenLastCalledWith(
-      "practice-history-v1",
-      [olderSession, newerSession, latestSession],
-    );
+    expect(saveToLocalStorage).toHaveBeenLastCalledWith("practice-history-v1", [
+      olderSession,
+      newerSession,
+      latestSession,
+    ]);
 
     const rerenderedHook = render();
     rerenderedHook.removeSession(newerSession.id);
-    expect(saveToLocalStorage).toHaveBeenLastCalledWith(
-      "practice-history-v1",
-      [olderSession, latestSession],
-    );
+    expect(saveToLocalStorage).toHaveBeenLastCalledWith("practice-history-v1", [
+      olderSession,
+      latestSession,
+    ]);
   });
 });

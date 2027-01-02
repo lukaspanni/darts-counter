@@ -41,6 +41,7 @@ async function setup(playerCount: number) {
   const realReact = await vi.importActual<typeof import("react")>("react");
   let selected: number | undefined;
   let effects: (() => void)[] = [];
+  const startRequestedRef = { current: false };
   vi.doMock("react", () => ({
     ...realReact,
     useState: (initial: number) => [
@@ -49,6 +50,7 @@ async function setup(playerCount: number) {
         selected = value;
       },
     ],
+    useRef: () => startRequestedRef,
     useCallback: (callback: unknown) => callback,
     useEffect: (effect: () => void) => {
       effects.push(effect);
@@ -114,6 +116,17 @@ it("retains automatic solo start and selects the only player", async () => {
   expect(capture).toHaveBeenCalledOnce();
 });
 
+it("starts a solo match only once when Strict Mode replays its mount effect", async () => {
+  const { render, runEffects, startGame, setActivePlayer, capture } =
+    await setup(1);
+  render();
+  runEffects();
+  runEffects();
+  expect(setActivePlayer).toHaveBeenCalledOnce();
+  expect(startGame).toHaveBeenCalledOnce();
+  expect(capture).toHaveBeenCalledOnce();
+});
+
 it("retains multiplayer selection and waits for Start Match", async () => {
   const { render, runEffects, startGame, setActivePlayer } = await setup(2);
   let tree = render();
@@ -134,4 +147,17 @@ it("retains multiplayer selection and waits for Start Match", async () => {
   start!.props.onClick!();
   expect(setActivePlayer).toHaveBeenCalledWith(2);
   expect(startGame).toHaveBeenCalledOnce();
+});
+
+it("ignores repeated manual start requests before the phase rerenders", async () => {
+  const { render, startGame, capture } = await setup(2);
+  const tree = render();
+  const start = findElement(tree, (element) =>
+    Children.toArray(element.props.children).includes("Start Match"),
+  );
+  expect(start).toBeDefined();
+  start!.props.onClick!();
+  start!.props.onClick!();
+  expect(startGame).toHaveBeenCalledOnce();
+  expect(capture).toHaveBeenCalledOnce();
 });
